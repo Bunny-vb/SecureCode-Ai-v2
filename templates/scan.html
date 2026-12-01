@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% block title %}New Code Scan | SecureCode AI{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-xl-10">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+      <div>
+        <h3 class="fw-bold mb-1">New AI-Powered Security Review</h3>
+        <p class="text-secondary small mb-0">
+          Combines Bandit, Python AST, Multi-Language SAST (Python, JS, Java, C, C++), Dependency Audit &amp; AI Analysis
+        </p>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-danger" role="alert">
+      <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ error }}
+    </div>
+    {% endif %}
+
+    <form method="post" action="/scan" enctype="multipart/form-data" class="card card-cyber p-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+      <div class="row g-3 mb-3">
+        <div class="col-md-5">
+          <label class="form-label small fw-semibold">Project Name</label>
+          <input type="text" name="project_name" class="form-control" value="Web App Security Review" required />
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Filename <span class="text-secondary fw-normal">(optional for pasted code)</span></label>
+          <input type="text" id="filenameHint" name="filename_hint" class="form-control" value="" placeholder="Auto (e.g. app.py, Main.java, index.php)" />
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Language</label>
+          <select id="languageSelect" name="language" class="form-select">
+            {% for lang in languages %}
+            <option value="{{ lang }}">{{ lang }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <!-- Quick Sample Loader -->
+      {% if samples %}
+      <div class="mb-3">
+        <span class="text-secondary small me-2"><i class="bi bi-lightning-charge text-warning me-1"></i>Load Vulnerable Demo Sample:</span>
+        {% for s in samples %}
+        <button type="button" class="btn btn-sm btn-outline-info me-1 mb-1 sample-btn"
+                data-name="{{ s.name }}"
+                data-lang="{{ s.language }}"
+                data-code="{{ s.code | e }}">
+          {{ s.name }}
+        </button>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <!-- Input Tabs: Paste / File Upload / GitHub -->
+      <ul class="nav nav-tabs border-secondary mb-3" role="tablist">
+        <li class="nav-item">
+          <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabPaste" type="button">
+            <i class="bi bi-code-square me-1"></i>Paste Source Code
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabUpload" type="button">
+            <i class="bi bi-upload me-1"></i>Upload File (.py, .js, .java, .c, .cpp, requirements.txt)
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGithub" type="button">
+            <i class="bi bi-github me-1"></i>GitHub URL
+          </button>
+        </li>
+      </ul>
+
+      <div class="tab-content mb-4">
+        <div class="tab-pane fade show active" id="tabPaste">
+          <textarea id="codeTextarea" name="code_text" rows="12" class="form-control font-monospace small"
+                    placeholder="Paste your Python, JavaScript, Java, C, C++, or requirements.txt content here..."></textarea>
+          <div class="form-text text-secondary">Uploaded/pasted code is never executed — analyzed purely statically. Max 512 KB.</div>
+        </div>
+
+        <div class="tab-pane fade" id="tabUpload">
+          <div class="card-elevated p-4 text-center">
+            <i class="bi bi-file-earmark-arrow-up fs-1 text-info"></i>
+            <p class="small text-secondary mt-2 mb-3">
+              Allowed extensions: <code>.py, .js, .jsx, .ts, .java, .c, .cpp, .txt, .json</code> (max 512 KB)
+            </p>
+            <input type="file" name="code_file" class="form-control" accept=".py,.js,.jsx,.ts,.java,.c,.cpp,.cc,.h,.hpp,.txt,.json" />
+          </div>
+        </div>
+
+        <div class="tab-pane fade" id="tabGithub">
+          <label class="form-label small fw-semibold">Public GitHub File or Repository URL</label>
+          <input type="url" name="github_url" class="form-control"
+                 placeholder="https://github.com/owner/repo/blob/main/app.py" />
+          <div class="form-text text-secondary">
+            SSRF-protected: only HTTPS <code>github.com</code> and <code>raw.githubusercontent.com</code> URLs are accepted.
+          </div>
+        </div>
+      </div>
+
+      <!-- AI Engine & Privacy Controls -->
+      <div class="card-elevated p-3 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+          <h6 class="fw-semibold mb-0"><i class="bi bi-stars me-1 text-info"></i>AI Code Scanner &amp; LLM Settings</h6>
+          <span class="badge bg-info-subtle text-info">Supports Gemini, OpenAI, Groq, OpenRouter, Ollama &amp; Local AI</span>
+        </div>
+        <div class="row g-3 align-items-end">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Scan Mode</label>
+            <select id="scanModeSelect" name="scan_mode" class="form-select form-select-sm">
+              <option value="hybrid" selected>Hybrid: Bandit / SAST + AI Deep Scan</option>
+              <option value="ai_only">Direct AI Scan (LLM Scans Input Code)</option>
+              <option value="sast_only">Static SAST Only (Offline)</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">AI Provider</label>
+            <select id="aiProviderSelect" name="ai_provider" class="form-select form-select-sm">
+              <option value="local" selected>Built-in Security AI (100% Local &amp; Instant)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI API</option>
+              <option value="groq">Groq API (Llama 3.3 / Fast)</option>
+              <option value="openrouter">OpenRouter API</option>
+              <option value="ollama">Ollama (Local LLM Server)</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Model Name</label>
+            <input type="text" id="aiModelInput" name="ai_model" class="form-control form-control-sm" value="gemini-3.5-flash-lite" placeholder="e.g. gemini-3.5-flash-lite" />
+          </div>
+
+          <div class="col-md-5" id="apiKeyGroup">
+            <label class="form-label small fw-semibold">
+              API Key
+              <span id="serverKeyBadge" class="badge bg-success-subtle text-success ms-1 d-none">
+                <i class="bi bi-check-circle me-1"></i>Server Key Configured (Optional)
+              </span>
+            </label>
+            <input type="password" id="aiApiKeyInput" name="api_key" class="form-control form-control-sm" placeholder="Paste API key (or leave blank if set in .env)" autocomplete="off" />
+          </div>
+          <div class="col-md-5 d-none" id="ollamaUrlGroup">
+            <label class="form-label small fw-semibold">Ollama Server URL</label>
+            <input type="url" id="ollamaUrlInput" name="ollama_url" class="form-control form-control-sm" value="http://127.0.0.1:11434" />
+          </div>
+          <div class="col-md-7">
+            <div class="d-flex flex-wrap gap-3">
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" name="redact_secrets" id="redactToggle" checked />
+                <label class="form-check-label small" for="redactToggle">Redact hardcoded secrets before sending to cloud AI</label>
+              </div>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" name="external_consent" id="consentToggle" />
+                <label class="form-check-label small text-warning" for="consentToggle">Allow sending code to selected external AI</label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex justify-content-end gap-2">
+        <a href="/dashboard" class="btn btn-outline-secondary">Cancel</a>
+        <button id="analyzeSubmitBtn" type="submit" class="btn btn-info fw-bold px-4">
+          <i class="bi bi-search me-1"></i>Analyze Code Security
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const PROVIDER_MODELS = {
+    local: 'local-rules',
+    gemini: 'gemini-3.5-flash-lite',
+    openai: 'gpt-4o-mini',
+    groq: 'llama-3.3-70b-versatile',
+    openrouter: 'openai/gpt-4o-mini',
+    ollama: 'qwen2.5-coder:7b'
+  };
+
+  const CONFIGURED_PROVIDERS = {{ (configured_providers | default({})) | tojson }};
+
+  function syncAiProviderFields(preserveUserModel) {
+    const prov = document.getElementById('aiProviderSelect').value;
+    const modelInput = document.getElementById('aiModelInput');
+    const apiKeyGroup = document.getElementById('apiKeyGroup');
+    const ollamaGroup = document.getElementById('ollamaUrlGroup');
+    const serverBadge = document.getElementById('serverKeyBadge');
+    const keyInp = document.getElementById('aiApiKeyInput');
+
+    if (!preserveUserModel) {
+      modelInput.value = PROVIDER_MODELS[prov] || '';
+    }
+    apiKeyGroup.classList.toggle('d-none', prov === 'local' || prov === 'ollama');
+    ollamaGroup.classList.toggle('d-none', prov !== 'ollama');
+
+    const hasServerKey = Boolean(CONFIGURED_PROVIDERS[prov]);
+    if (serverBadge) {
+      serverBadge.classList.toggle('d-none', !hasServerKey || prov === 'local' || prov === 'ollama');
+    }
+    if (keyInp) {
+      keyInp.placeholder = hasServerKey
+        ? 'Using server .env key (leave blank) or override here'
+        : 'Paste API key (kept in browser session only)';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const provSel = document.getElementById('aiProviderSelect');
+    const keyInp = document.getElementById('aiApiKeyInput');
+    const modelInp = document.getElementById('aiModelInput');
+
+    const savedProv = sessionStorage.getItem('scr_ai_provider');
+    const savedKey = sessionStorage.getItem('scr_ai_key');
+    let savedModel = sessionStorage.getItem('scr_ai_model');
+    if (savedModel === 'gemini-3.8-flash' || savedModel === 'gemini-2.5-flash') {
+      savedModel = 'gemini-3.5-flash-lite';
+      sessionStorage.setItem('scr_ai_model', savedModel);
+    }
+    if (savedProv && [...provSel.options].some(o => o.value === savedProv)) {
+      provSel.value = savedProv;
+      syncAiProviderFields(false);
+    } else {
+      syncAiProviderFields(true);
+    }
+    if (savedKey) keyInp.value = savedKey;
+    if (savedModel) modelInp.value = savedModel;
+
+    provSel.addEventListener('change', () => {
+      syncAiProviderFields(false);
+      sessionStorage.setItem('scr_ai_provider', provSel.value);
+      sessionStorage.setItem('scr_ai_model', modelInp.value);
+    });
+    keyInp.addEventListener('input', () => sessionStorage.setItem('scr_ai_key', keyInp.value));
+    modelInp.addEventListener('input', () => sessionStorage.setItem('scr_ai_model', modelInp.value));
+
+    const scanForm = document.querySelector('form[action="/scan"]');
+    const submitBtn = document.getElementById('analyzeSubmitBtn');
+    if (scanForm && submitBtn) {
+      scanForm.addEventListener('submit', () => {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Analyzing Code...';
+      });
+    }
+  });
+
+  document.querySelectorAll('.sample-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.getElementById('codeTextarea').value = btn.dataset.code;
+      document.getElementById('filenameHint').value = btn.dataset.name;
+      const langSel = document.getElementById('languageSelect');
+      const targetLang = btn.dataset.lang === 'Dependencies' ? 'Auto-Detect' : btn.dataset.lang;
+      if ([...langSel.options].some(o => o.value === targetLang)) {
+        langSel.value = targetLang;
+      } else {
+        langSel.value = 'Auto-Detect';
+      }
+      // Switch to paste tab
+      const pasteTab = document.querySelector('[data-bs-target="#tabPaste"]');
+      if (pasteTab) bootstrap.Tab.getOrCreateInstance(pasteTab).show();
+    });
+  });
+</script>
+{% endblock %}

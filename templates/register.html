@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Register | SecureCode AI{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center" style="min-height: 78vh;">
+  <div class="col-md-6 col-lg-4">
+    <div class="card card-cyber p-4 shadow-lg">
+      <div class="text-center mb-4">
+        <div class="label-icon-box mb-3">
+          <i class="bi bi-person-plus fs-4"></i>
+        </div>
+        <h4 class="fw-bold mb-1">Create Developer Account</h4>
+        <p class="text-secondary small mb-0">Private code reviews, PDF reports &amp; AI security guidance</p>
+      </div>
+
+      {% if error %}
+      <div class="alert alert-danger py-2 small" role="alert">
+        <i class="bi bi-exclamation-circle me-1"></i>{{ error }}
+      </div>
+      {% endif %}
+
+      <form method="post" action="/register">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Username</label>
+          <input type="text" name="username" class="form-control" minlength="3" maxlength="32" placeholder="kajal_dev" required />
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Email</label>
+          <input type="email" name="email" class="form-control" placeholder="kajal@example.com" required />
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Password (8+ chars, upper, lower, digit, symbol)</label>
+          <div class="input-group">
+            <input type="password" id="regPassword" name="password" class="form-control" minlength="8" placeholder="e.g. Secure@123" required />
+            <button type="button" class="btn btn-outline-secondary" onclick="togglePasswordVisibility('regPassword', this)" aria-label="Show password" title="Show password">
+              <i class="bi bi-eye-fill"></i>
+            </button>
+          </div>
+        </div>
+        <div class="mb-4">
+          <label class="form-label small fw-semibold">Confirm Password</label>
+          <div class="input-group">
+            <input type="password" id="regConfirmPassword" name="confirm_password" class="form-control" minlength="8" placeholder="Re-enter password" required />
+            <button type="button" class="btn btn-outline-secondary" onclick="togglePasswordVisibility('regConfirmPassword', this)" aria-label="Show password" title="Show password">
+              <i class="bi bi-eye-fill"></i>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-info w-100 fw-semibold">
+          <i class="bi bi-shield-check me-1"></i>Create Account
+        </button>
+      </form>
+
+      <hr class="border-secondary my-4" />
+      <p class="text-center text-secondary small mb-0">
+        Already registered? <a href="/login" class="text-info text-decoration-none fw-semibold">Sign in</a>
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Review History | SecureCode AI{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <span class="label-caps d-inline-block mb-1"><span class="accent-dot-teal me-2"></span>Archive</span>
+    <h3 class="fw-bold mb-1">Code Review History</h3>
+    <p class="text-secondary small mb-0">Search, inspect, download PDF reports, or remove past security reviews</p>
+  </div>
+  <a href="/scan" class="btn btn-info fw-semibold">
+    <i class="bi bi-plus-circle me-1"></i>New Code Scan
+  </a>
+</div>
+
+<form method="get" action="/history" class="card card-cyber p-3 mb-4">
+  <div class="row g-2 align-items-center">
+    <div class="col-md-6">
+      <input type="text" name="q" value="{{ search_query }}" class="form-control" placeholder="Search by project name or filename..." />
+    </div>
+    <div class="col-md-3">
+      <select name="lang" class="form-select">
+        {% for l in languages %}
+        <option value="{{ l }}" {% if selected_lang == l %}selected{% endif %}>{{ l }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+      <button type="submit" class="btn btn-outline-info w-100"><i class="bi bi-funnel me-1"></i>Filter</button>
+      <a href="/history" class="btn btn-outline-secondary">Reset</a>
+    </div>
+  </div>
+</form>
+
+<div class="card card-cyber p-3">
+  {% if reviews %}
+  <div class="table-responsive">
+    <table class="table table-cyber align-middle mb-0">
+      <thead>
+        <tr class="text-secondary small">
+          <th>ID</th>
+          <th>Project &amp; File</th>
+          <th>Language</th>
+          <th>Source</th>
+          <th>Score</th>
+          <th>Vulnerabilities</th>
+          <th>Created</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in reviews %}
+        <tr>
+          <td class="text-secondary small">#{{ r.id }}</td>
+          <td>
+            <div class="fw-semibold">{{ r.project_name }}</div>
+            <div class="text-secondary small"><code>{{ r.filename }}</code> ({{ r.total_lines }} lines)</div>
+          </td>
+          <td><span class="badge bg-secondary-subtle text-light">{{ r.language }}</span></td>
+          <td class="text-secondary small text-uppercase">{{ r.source_type }}</td>
+          <td>
+            <span class="fw-bold {% if r.security_score >= 75 %}text-success{% elif r.security_score >= 50 %}text-warning{% else %}text-danger{% endif %}">
+              {{ r.security_score }}/100
+            </span>
+          </td>
+          <td>
+            <span class="badge bg-dark border border-secondary">{{ r.total_vulnerabilities }}</span>
+            {% if r.critical_count %}<span class="badge badge-sev-Critical">{{ r.critical_count }}C</span>{% endif %}
+            {% if r.high_count %}<span class="badge badge-sev-High">{{ r.high_count }}H</span>{% endif %}
+            {% if r.medium_count %}<span class="badge badge-sev-Medium">{{ r.medium_count }}M</span>{% endif %}
+          </td>
+          <td class="text-secondary small js-local-dt">{{ r.created_at }}</td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1">
+              <a href="/reviews/{{ r.id }}" class="btn btn-sm btn-outline-info" title="View Review"><i class="bi bi-eye"></i></a>
+              <a href="/reviews/{{ r.id }}/pdf" class="btn btn-sm btn-outline-success" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+              <form method="post" action="/reviews/{{ r.id }}/delete" class="m-0" onsubmit="return confirm('Delete this code review?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-5 text-secondary">
+    No matching code reviews found.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

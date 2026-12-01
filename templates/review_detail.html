@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+{% block title %}Review #{{ review.id }} - {{ review.project_name }} | SecureCode AI{% endblock %}
+
+{% block content %}
+<!-- Top Header & Actions -->
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-3">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a href="/history" class="btn btn-sm btn-outline-secondary" title="Back to History"><i class="bi bi-arrow-left"></i></a>
+    <h3 class="fw-bold mb-0">{{ review.project_name }}</h3>
+    <span class="badge bg-secondary-subtle text-info">{{ review.language }}</span>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <label id="beginnerToggleWrapper" class="beginner-toggle-btn mb-0" for="beginnerToggle">
+      <span class="form-check form-switch m-0 p-0 d-inline-flex align-items-center">
+        <input class="form-check-input" type="checkbox" role="switch" id="beginnerToggle" onchange="toggleBeginnerMode()" />
+      </span>
+      <span>
+        <i class="bi bi-lightbulb text-accent-amber me-1"></i>Explain Like a Beginner
+      </span>
+    </label>
+    <a href="/reviews/{{ review.id }}/pdf" class="btn btn-info fw-semibold">
+      <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download PDF Report
+    </a>
+  </div>
+</div>
+
+<!-- Review Metadata Strip -->
+<div class="card card-cyber p-3 mb-4 shadow-sm">
+  <div class="d-flex flex-wrap align-items-stretch">
+    <div class="meta-item flex-fill">
+      <span class="meta-label"><i class="bi bi-file-earmark-code me-1"></i>FILE NAME</span>
+      <code class="meta-value">{{ review.filename }}</code>
+    </div>
+    <div class="meta-item flex-fill">
+      <span class="meta-label"><i class="bi bi-list-ol me-1"></i>TOTAL LINES</span>
+      <div><span class="badge">{{ review.total_lines }} Lines</span></div>
+    </div>
+    <div class="meta-item flex-fill">
+      <span class="meta-label"><i class="bi bi-cpu me-1"></i>AI ENGINE</span>
+      <div><span class="badge"><span class="accent-dot-teal me-1"></span>{{ review.ai_provider }}</span></div>
+    </div>
+    <div class="meta-item flex-fill">
+      <span class="meta-label"><i class="bi bi-clock me-1"></i>REVIEW DATE</span>
+      <span class="meta-value js-local-dt">{{ review.created_at }}</span>
+    </div>
+  </div>
+</div>
+
+<!-- Score & Executive Summary Row -->
+<div class="card card-cyber p-4 mb-4">
+  <div class="row align-items-center g-4">
+    <div class="col-auto">
+      <div class="score-circle {% if review.security_score >= 75 %}score-good{% elif review.security_score >= 50 %}score-fair{% else %}score-bad{% endif %}">
+        <div class="fs-3 fw-bold">{{ review.security_score }}</div>
+        <div class="text-secondary" style="font-size: 0.72rem;">/ 100</div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span class="fw-bold fs-5">Code Quality: {{ review.code_quality }}</span>
+        <span class="badge bg-dark border border-secondary">Security Level: {{ review.security_level }}</span>
+        <span class="badge badge-sev-Critical">{{ review.critical_count }} Critical</span>
+        <span class="badge badge-sev-High">{{ review.high_count }} High</span>
+        <span class="badge badge-sev-Medium">{{ review.medium_count }} Medium</span>
+        <span class="badge badge-sev-Low">{{ review.low_count }} Low</span>
+        <span class="badge badge-sev-Informational">{{ review.info_count }} Info</span>
+      </div>
+      <p class="mb-0 text-light small">{{ review.summary }}</p>
+    </div>
+  </div>
+</div>
+
+<!-- Main Workspace Tabs -->
+<ul class="nav nav-pills mb-3 gap-2" role="tablist">
+  <li class="nav-item">
+    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#paneFindings" type="button">
+      <i class="bi bi-shield-exclamation me-1"></i>Vulnerabilities &amp; Line Review ({{ review.total_vulnerabilities }})
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#paneCompare" type="button">
+      <i class="bi bi-file-diff me-1"></i>Before &amp; After Fix + Verify
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#paneChat" type="button">
+      <i class="bi bi-chat-dots me-1"></i>AI Security Chatbot
+    </button>
+  </li>
+</ul>
+
+<div class="tab-content">
+  <!-- Tab 1: Line-by-Line Code + Vulnerability Cards -->
+  <div class="tab-pane fade show active" id="paneFindings">
+    <div class="row g-4">
+      <div class="col-lg-6">
+        <div class="card card-cyber p-3 h-100">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <h6 class="fw-semibold mb-0"><i class="bi bi-code-square me-1 text-info"></i>Line-by-Line Source Inspection</h6>
+            <span class="badge {% if line_severities %}badge-sev-Critical{% endif %}">
+              {{ line_severities|length }} Flagged Line{% if line_severities|length != 1 %}s{% endif %}
+            </span>
+          </div>
+          <div class="code-panel-bar">
+            <div class="code-legend">
+              <span class="legend-chip"><span class="legend-dot dot-danger"></span>Critical / High</span>
+              <span class="legend-chip"><span class="legend-dot dot-amber"></span>Medium</span>
+              <span class="legend-chip"><span class="legend-dot dot-teal"></span>Low</span>
+            </div>
+            <button type="button" class="btn-code-action" onclick="copySourceViewer('mainCodeViewer', this)" title="Copy source code">
+              <i class="bi bi-clipboard me-1"></i>Copy
+            </button>
+          </div>
+          <div id="mainCodeViewer" class="code-viewer" data-lang="{{ review.language }}">
+            {% for line in source_lines %}
+            {% set sev = line_severities.get(loop.index, '') %}
+            {% set findings_on_line = line_findings.get(loop.index, []) if line_findings is defined else [] %}
+            {% set primary = findings_on_line[0] if findings_on_line else none %}
+            <div id="src-line-{{ loop.index }}"
+                 class="code-line {% if sev %}sev-{{ sev }} code-line-vuln{% endif %}"
+                 {% if primary %}data-card-target="{{ primary.card_index }}" title="{{ primary.severity }}: {{ primary.title }} ({{ primary.cwe_id }}) — Click to jump to finding"{% endif %}>
+              <span class="code-line-num">{{ loop.index }}</span>
+              <span class="code-line-text">{{ line }}</span>
+              {% if primary %}
+              <span class="code-line-tag sev-tag-{{ sev }}">
+                {% if sev == 'Critical' %}CRIT{% elif sev == 'High' %}HIGH{% elif sev == 'Medium' %}MED{% elif sev == 'Low' %}LOW{% else %}INFO{% endif %}
+                &middot; {{ primary.cwe_id }}
+              </span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        {% if review.vulnerabilities %}
+        <div class="d-flex flex-column gap-3">
+          {% for v in review.vulnerabilities %}
+          <div id="vuln-card-{{ loop.index }}" class="card card-cyber vuln-card sev-card-{{ v.severity }} p-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                <span class="badge badge-sev-{{ v.severity }}">{{ v.severity }}</span>
+                <span class="badge bg-secondary-subtle text-info">{{ v.cwe_id }}</span>
+                <span class="badge bg-dark border border-secondary">{{ v.scanner_source }}</span>
+              </div>
+              <button type="button" class="btn btn-sm {% if v.severity in ['Critical', 'High'] %}btn-outline-danger{% else %}btn-outline-info{% endif %} py-0 px-2" onclick="jumpToLine({{ v.line_number }})">
+                <i class="bi bi-crosshair me-1"></i>Line {{ v.line_number }}
+              </button>
+            </div>
+
+            <h6 class="fw-bold mb-1">{{ v.title }}</h6>
+            <div class="text-secondary small mb-3">{{ v.owasp_category }} &bull; Confidence: {{ v.confidence }}</div>
+
+            <div class="code-box-wrap is-vuln mb-3">
+              <div class="code-box-header">
+                <span class="label-caps text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Vulnerable Snippet &bull; Line {{ v.line_number }}</span>
+                <button type="button" class="btn-code-action" onclick="copyCodeElement('vuln-snippet-{{ loop.index }}', this)">
+                  <i class="bi bi-clipboard me-1"></i>Copy
+                </button>
+              </div>
+              <pre id="vuln-snippet-{{ loop.index }}" class="code-block js-code-highlight" data-lang="{{ review.language }}">{{ v.code_snippet }}</pre>
+            </div>
+
+            <!-- Beginner View -->
+            <div class="beginner-section beginner-box d-none mb-3 small">
+              <div class="fw-semibold text-info mb-1"><i class="bi bi-lightbulb me-1"></i>Beginner Explanation</div>
+              <div>{{ v.beginner_explanation }}</div>
+            </div>
+
+            <!-- Technical 5-part Explanation -->
+            <div class="technical-section tech-spec-list mb-3">
+              <div class="tech-spec-row">
+                <span class="tech-spec-key">What is it</span>
+                <span class="tech-spec-val">{{ v.what_is }}</span>
+              </div>
+              <div class="tech-spec-row">
+                <span class="tech-spec-key">Why it happens</span>
+                <span class="tech-spec-val">{{ v.why_happens }}</span>
+              </div>
+              <div class="tech-spec-row">
+                <span class="tech-spec-key">Exploit vector</span>
+                <span class="tech-spec-val">{{ v.how_exploit }}</span>
+              </div>
+              <div class="tech-spec-row">
+                <span class="tech-spec-key">Potential damage</span>
+                <span class="tech-spec-val">{{ v.damage }}</span>
+              </div>
+              <div class="tech-spec-row">
+                <span class="tech-spec-key">Prevention</span>
+                <span class="tech-spec-val">{{ v.prevention }}</span>
+              </div>
+            </div>
+
+            <div class="code-box-wrap is-fix">
+              <div class="code-box-header">
+                <span class="label-caps text-success"><i class="bi bi-wrench-adjustable me-1"></i>Suggested Secure Code</span>
+                <button type="button" class="btn-code-action" onclick="copyCodeElement('fix-snippet-{{ loop.index }}', this)">
+                  <i class="bi bi-clipboard me-1"></i>Copy
+                </button>
+              </div>
+              <pre id="fix-snippet-{{ loop.index }}" class="code-block js-code-highlight" data-lang="{{ review.language }}">{{ v.suggested_fix }}</pre>
+              {% if v.fix_explanation %}
+              <div class="px-3 py-2 border-top text-secondary small" style="border-color: var(--hairline) !important;">{{ v.fix_explanation }}</div>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="card card-cyber p-5 text-center">
+          <i class="bi bi-shield-fill-check text-success fs-1"></i>
+          <h5 class="fw-bold mt-3">No Vulnerabilities Detected</h5>
+          <p class="text-secondary small mb-0">Bandit, Python AST, and Multi-Language SAST rules found zero security weaknesses in this code.</p>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: Before & After Comparison + Fix Verification -->
+  <div class="tab-pane fade" id="paneCompare">
+    <div class="row g-3 mb-3">
+      <div class="col-lg-6">
+        <div class="card card-cyber p-3 h-100">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <h6 class="fw-semibold text-danger mb-0"><i class="bi bi-x-circle me-1"></i>Original Submitted Code</h6>
+            <button type="button" class="btn-code-action" onclick="copySourceViewer('compareOrigViewer', this)">
+              <i class="bi bi-clipboard me-1"></i>Copy
+            </button>
+          </div>
+          <div id="compareOrigViewer" class="code-viewer code-viewer-compact" data-lang="{{ review.language }}">
+            {% for line in source_lines %}
+            {% set sev = line_severities.get(loop.index, '') %}
+            {% set findings_on_line = line_findings.get(loop.index, []) if line_findings is defined else [] %}
+            {% set primary = findings_on_line[0] if findings_on_line else none %}
+            <div id="cmp-line-{{ loop.index }}" class="code-line {% if sev %}sev-{{ sev }}{% endif %}">
+              <span class="code-line-num">{{ loop.index }}</span>
+              <span class="code-line-text">{{ line }}</span>
+              {% if primary %}
+              <span class="code-line-tag sev-tag-{{ sev }}">
+                {% if sev == 'Critical' %}CRIT{% elif sev == 'High' %}HIGH{% elif sev == 'Medium' %}MED{% elif sev == 'Low' %}LOW{% else %}INFO{% endif %}
+              </span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-6">
+        <div class="card card-cyber p-3 h-100">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <h6 class="fw-semibold text-success mb-0"><i class="bi bi-check-circle me-1"></i>AI-Suggested Secure Code (Editable)</h6>
+            <div class="d-flex align-items-center gap-2">
+              <button type="button" class="btn-code-action" onclick="copyCodeElement('fixedCodeEditor', this)">
+                <i class="bi bi-clipboard me-1"></i>Copy
+              </button>
+              <button id="verifyFixBtn" type="button" class="btn btn-sm btn-success" onclick="verifyFix({{ review.id }}, '{{ csrf_token }}')">
+                <i class="bi bi-shield-check me-1"></i>Verify Fix (Rescan)
+              </button>
+            </div>
+          </div>
+          <div class="code-box-wrap is-fix">
+            <textarea id="fixedCodeEditor" class="form-control font-monospace code-editor-area" rows="14">{{ review.fixed_code }}</textarea>
+          </div>
+          <div id="verifyResultBox" class="d-none"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-cyber p-3">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+        <h6 class="fw-semibold mb-0"><i class="bi bi-git me-1 text-info"></i>Unified Diff (Before vs After)</h6>
+        <button type="button" class="btn-code-action" onclick="copyCodeElement('diffViewerRaw', this)">
+          <i class="bi bi-clipboard me-1"></i>Copy Diff
+        </button>
+      </div>
+      <div class="code-panel-bar">
+        <div class="code-legend">
+          <span class="legend-chip"><span class="legend-dot dot-danger"></span>Removed (Vulnerable)</span>
+          <span class="legend-chip"><span class="legend-dot dot-teal"></span>Added (Secure Fix)</span>
+          <span class="legend-chip"><span class="legend-dot dot-amber"></span>Hunk Range</span>
+        </div>
+      </div>
+      <pre id="diffViewerRaw" class="d-none">{{ diff_text }}</pre>
+      <div id="diffViewer" class="diff-viewer js-diff-highlight" data-lang="{{ review.language }}">{{ diff_text }}</div>
+    </div>
+  </div>
+
+  <!-- Tab 3: Interactive AI Security Chatbot -->
+  <div class="tab-pane fade" id="paneChat">
+    <div class="card card-cyber p-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+          <h6 class="fw-bold mb-0"><i class="bi bi-robot text-info me-1"></i>AI Security Assistant Chatbot</h6>
+          <span class="text-secondary small">Ask questions grounded in <code>{{ review.filename }}</code> and its {{ review.total_vulnerabilities }} detected finding(s).</span>
+        </div>
+        <div class="d-flex flex-wrap gap-1">
+          <button type="button" class="btn btn-sm btn-outline-info" onclick="askSuggestedPrompt('Why is my code insecure?')">Why is my code insecure?</button>
+          <button type="button" class="btn btn-sm btn-outline-info" onclick="askSuggestedPrompt('Explain this code in simple language')">Explain simply</button>
+          <button type="button" class="btn btn-sm btn-outline-info" onclick="askSuggestedPrompt('What is SQL Injection?')">What is SQL Injection?</button>
+        </div>
+      </div>
+
+      <div class="row g-2 mb-3 align-items-center card-elevated p-2">
+        <div class="col-md-3">
+          <select id="chatAiProvider" class="form-select form-select-sm">
+            <option value="local">Local Security AI</option>
+            <option value="gemini">Google Gemini API</option>
+            <option value="openai">OpenAI API</option>
+            <option value="groq">Groq API</option>
+            <option value="openrouter">OpenRouter API</option>
+            <option value="ollama">Ollama (Local LLM)</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <input id="chatAiModel" type="text" class="form-control form-control-sm" placeholder="Model (auto)" />
+        </div>
+        <div class="col-md-4">
+          <input id="chatApiKey" type="password" class="form-control form-control-sm"
+                 placeholder="{% if configured_providers.gemini or configured_providers.openai or configured_providers.groq %}Server .env key active (leave blank) or override{% else %}API Key (if using Gemini/OpenAI/Groq){% endif %}"
+                 autocomplete="off" />
+        </div>
+        <div class="col-md-2">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="chatConsent" />
+            <label class="form-check-label small" for="chatConsent">Cloud AI</label>
+          </div>
+        </div>
+      </div>
+
+      <div id="chatMessages" class="chat-messages mb-3 d-flex flex-column gap-2">
+        {% if not review.chat_history %}
+        <div class="chat-bubble-assistant small">
+          Hi <strong>{{ user.username }}</strong>! I have reviewed <code>{{ review.filename }}</code> (Score: <strong>{{ review.security_score }}/100</strong>). Ask me about any vulnerability, line number, or secure coding fix!
+        </div>
+        {% endif %}
+        {% for msg in review.chat_history %}
+        <div class="{% if msg.role == 'user' %}chat-bubble-user{% else %}chat-bubble-assistant{% endif %} small">
+          {{ msg.message }}
+        </div>
+        {% endfor %}
+      </div>
+
+      <form onsubmit="sendChatQuestion(event, {{ review.id }}, '{{ csrf_token }}')" class="d-flex gap-2">
+        <input id="chatInput" type="text" class="form-control" placeholder="Ask e.g. 'How do I fix line 4?' or 'What is XSS?'" required />
+        <button id="chatSendBtn" type="submit" class="btn btn-info fw-semibold px-4">
+          <i class="bi bi-send-fill"></i>
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: securecode-ai
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=*
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_ENV
+        value: production
+      - key: APP_SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: DB_PATH
+        value: ./secure_review.db
+      - key: LLM_PROVIDER
+        value: local
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: MAX_UPLOAD_BYTES
+        value: "524288"
+      - key: SCAN_TIMEOUT_SECONDS
+        value: "15"

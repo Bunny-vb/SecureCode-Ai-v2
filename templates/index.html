@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SecureCode AI. — AI-Powered Secure Code Review Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-ground: #0A0C0E;
+      --bg-secondary: #101317;
+      --ink-primary: #EDE7DC;
+      --ink-secondary: #9EA5A8;
+      --ink-muted: #6C7378;
+      --accent-amber: #E8913C;
+      --accent-teal: #2E6B72;
+      --hairline: rgba(237, 231, 220, 0.13);
+      --hairline-strong: rgba(237, 231, 220, 0.28);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background-color: var(--bg-ground);
+      color: var(--ink-primary);
+      font-family: 'Sora', system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    h1, h2, h3, .display-face {
+      font-family: 'Syne', system-ui, sans-serif;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0;
+    }
+
+    .label-caps {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--ink-secondary);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      vertical-align: middle;
+      margin-right: 8px;
+    }
+
+    .dot-amber { background-color: var(--accent-amber); }
+    .dot-teal { background-color: var(--accent-teal); }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 58px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(10, 12, 14, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .brand {
+      font-family: 'Syne', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+      text-decoration: none;
+    }
+
+    .brand span { color: var(--accent-amber); }
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    nav a {
+      font-size: 10.5px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    nav a:hover { color: var(--accent-amber); }
+
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .btn-bone {
+      background-color: var(--ink-primary);
+      color: var(--bg-ground);
+      border: 1px solid var(--ink-primary);
+    }
+
+    .btn-bone:hover {
+      background-color: transparent;
+      color: var(--accent-amber);
+      border-color: var(--accent-amber);
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--ink-primary);
+      border: 1px solid var(--hairline-strong);
+    }
+
+    .btn-outline:hover {
+      border-color: var(--accent-amber);
+      color: var(--accent-amber);
+    }
+
+    main {
+      flex: 1 0 auto;
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 64px 24px 48px;
+    }
+
+    .hero {
+      padding-bottom: 52px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .hero h1 {
+      font-size: clamp(32px, 5vw, 60px);
+      line-height: 1.05;
+      margin: 14px 0 18px;
+      max-width: 18ch;
+    }
+
+    .hero h1 .amber { color: var(--accent-amber); }
+
+    .hero p {
+      color: var(--ink-secondary);
+      max-width: 60ch;
+      margin: 0 0 28px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .note-strip {
+      margin-top: 24px;
+      padding: 12px 16px;
+      background-color: var(--bg-secondary);
+      border: 1px solid var(--hairline);
+      border-left: 2px solid var(--accent-teal);
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .note-strip code {
+      color: var(--accent-amber);
+      font-family: Consolas, monospace;
+    }
+
+    .section {
+      padding: 44px 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .roster-row {
+      display: grid;
+      grid-template-columns: 160px 1fr auto;
+      gap: 16px;
+      align-items: baseline;
+      padding: 16px 0;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .roster-row:last-child {
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .roster-tag {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--accent-amber);
+      font-weight: 600;
+    }
+
+    .roster-name {
+      font-family: 'Syne', sans-serif;
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .roster-meta {
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    @media (max-width: 720px) {
+      .roster-row {
+        grid-template-columns: 1fr;
+        gap: 4px;
+      }
+      nav a.hide-sm { display: none; }
+    }
+
+    footer {
+      border-top: 1px solid var(--hairline);
+      padding: 18px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">SecureCode AI<span>.</span></a>
+    <nav>
+      <a href="#capabilities" class="hide-sm">Capabilities</a>
+      <a href="#stack" class="hide-sm">Architecture</a>
+      <a href="SecureCode-Ai\templates/login">Login</a>
+      <a class="btn-pill btn-bone" href="/register">Open App</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="label-caps"><span class="dot dot-amber"></span>FastAPI Static Security &amp; AI Review</div>
+      <h1>Static SAST meets <span class="amber">guided fixes</span> without executing code.</h1>
+      <p>
+        Multi-language vulnerability scanning across Python (Bandit + AST), JavaScript, TypeScript,
+        Java, C, C++, PHP, Go, C#, Ruby, Rust, and dependencies &mdash; paired with deterministic OWASP
+        0&ndash;100 scoring, PDF reporting, fix verification, and optional cloud or local LLM explanations.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-pill btn-bone" href="/login">Sign In to Web App</a>
+        <a class="btn-pill btn-outline" href="/register">Create Account</a>
+      </div>
+      <div class="note-strip">
+        <span class="dot dot-teal"></span>
+        <strong>Backend Entry Point:</strong> This application runs on Python/FastAPI via
+        <code>uvicorn app.main:app --host 0.0.0.0 --port $PORT</code>. Deploy directly on Render as a Web Service or run locally.
+      </div>
+    </section>
+
+    <section id="capabilities" class="section">
+      <div class="label-caps" style="margin-bottom: 18px;"><span class="dot dot-teal"></span>Core Pipeline</div>
+      <div class="roster-row">
+        <span class="roster-tag">01 / Python Engine</span>
+        <span class="roster-name">Bandit + Deep AST Analyzer</span>
+        <span class="roster-meta">Zero Code Execution &bull; Alias Resolution</span>
+      </div>
+      <div class="roster-row">
+        <span class="roster-tag">02 / Multi-Lang</span>
+        <span class="roster-name">15+ Language SAST Rules &amp; CVE Audit</span>
+        <span class="roster-meta">OWASP Top 10 &bull; CWE Mapping</span>
+      </div>
+      <div class="roster-row">
+        <span class="roster-tag">03 / Hybrid AI</span>
+        <span class="roster-name">Local AI + Gemini, OpenAI, Groq, Ollama</span>
+        <span class="roster-meta">Auto Secret Redaction &bull; Opt-In Consent</span>
+      </div>
+      <div class="roster-row">
+        <span class="roster-tag">04 / Verification</span>
+        <span class="roster-name">Fix Verification Rescan &amp; PDF Reports</span>
+        <span class="roster-meta">Unified Diff &bull; ReportLab PDF</span>
+      </div>
+    </section>
+
+    <section id="stack" class="section" style="border-bottom: none;">
+      <div class="label-caps" style="margin-bottom: 12px;"><span class="dot dot-amber"></span>Runtime &amp; Security Controls</div>
+      <p style="color: var(--ink-secondary); max-width: 70ch; margin: 0;">
+        PBKDF2-HMAC-SHA256 authentication (600,000 iterations), CSRF double-submit &amp; signed session tokens,
+        per-user IDOR isolation in SQLite WAL storage, SSRF-protected GitHub URL fetching, and CSP/security headers.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <span><strong>SecureCode AI<span style="color: var(--accent-amber);">.</span></strong> &mdash; AppSec Review Assistant</span>
+    <span><span class="dot dot-amber"></span>Python 3.12 &bull; FastAPI &bull; SQLite &bull; Render Ready</span>
+  </footer>
+</body>
+</html>

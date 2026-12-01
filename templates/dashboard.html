@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | SecureCode AI{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <span class="label-caps d-inline-block mb-1"><span class="accent-dot-amber me-2"></span>AppSec Overview</span>
+    <h3 class="fw-bold mb-1">Security Overview Dashboard</h3>
+    <p class="text-secondary small mb-0">Monitor code reviews, OWASP risk trends, and critical vulnerabilities</p>
+  </div>
+  <a href="/scan" class="btn btn-info fw-semibold">
+    <i class="bi bi-plus-circle me-1"></i>Run New Security Review
+  </a>
+</div>
+
+<!-- KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card card-cyber p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="label-caps">Total Code Reviews</div>
+          <div class="fs-2 fw-bold display-face mt-1">{{ stats.total_reviews }}</div>
+        </div>
+        <span class="badge p-2"><i class="bi bi-file-earmark-code fs-5 text-accent-amber"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card card-cyber p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="label-caps">Total Vulnerabilities</div>
+          <div class="fs-2 fw-bold display-face mt-1">{{ stats.total_vulnerabilities }}</div>
+        </div>
+        <span class="badge p-2"><i class="bi bi-bug fs-5 text-accent-amber"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card card-cyber p-3 h-100" style="border-top: 2px solid var(--accent-amber) !important;">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="label-caps">Critical &amp; High Issues</div>
+          <div class="fs-2 fw-bold display-face mt-1 text-danger">{{ stats.critical_issues + stats.high_issues }}</div>
+          <div class="text-secondary" style="font-size: 0.78rem;">
+            {{ stats.critical_issues }} Critical &bull; {{ stats.high_issues }} High
+          </div>
+        </div>
+        <span class="badge p-2"><i class="bi bi-exclamation-octagon fs-5 text-danger"></i></span>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card card-cyber p-3 h-100" style="border-top: 2px solid var(--accent-teal) !important;">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="label-caps">Avg. Security Score</div>
+          <div class="fs-2 fw-bold display-face mt-1 text-info">{{ stats.avg_score }}<span class="fs-6 text-secondary">/100</span></div>
+        </div>
+        <span class="badge p-2"><i class="bi bi-shield-check fs-5 text-success"></i></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card card-cyber p-3 h-100">
+      <h6 class="fw-semibold mb-3"><i class="bi bi-pie-chart me-1 text-info"></i>Severity Distribution</h6>
+      {% if stats.total_vulnerabilities > 0 %}
+      <div style="height: 230px;"><canvas id="sevChart"></canvas></div>
+      {% else %}
+      <div class="text-center text-secondary py-5 small">No vulnerabilities recorded yet. Run your first scan!</div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card card-cyber p-3 h-100">
+      <h6 class="fw-semibold mb-3"><i class="bi bi-bar-chart me-1 text-info"></i>OWASP Top 10 Categories Detected</h6>
+      {% if stats.owasp_breakdown %}
+      <div style="height: 230px;"><canvas id="owaspChart"></canvas></div>
+      {% else %}
+      <div class="text-center text-secondary py-5 small">OWASP category metrics will appear once scans detect issues.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Recent Reviews -->
+<div class="card card-cyber p-3">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h6 class="fw-semibold mb-0"><i class="bi bi-clock-history me-1 text-info"></i>Recent Code Analysis</h6>
+    <a href="/history" class="btn btn-sm btn-outline-info">View All</a>
+  </div>
+
+  {% if stats.recent_reviews %}
+  <div class="table-responsive">
+    <table class="table table-cyber align-middle mb-0">
+      <thead>
+        <tr class="text-secondary small">
+          <th>Project / File</th>
+          <th>Language</th>
+          <th>Score</th>
+          <th>Findings</th>
+          <th>Scanned At</th>
+          <th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in stats.recent_reviews %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ r.project_name }}</div>
+            <div class="text-secondary small"><code>{{ r.filename }}</code></div>
+          </td>
+          <td><span class="badge bg-secondary-subtle text-light">{{ r.language }}</span></td>
+          <td>
+            <span class="fw-bold {% if r.security_score >= 75 %}text-success{% elif r.security_score >= 50 %}text-warning{% else %}text-danger{% endif %}">
+              {{ r.security_score }}/100
+            </span>
+            <span class="text-secondary small">({{ r.code_quality }})</span>
+          </td>
+          <td>
+            <span class="badge bg-dark border border-secondary">{{ r.total_vulnerabilities }} total</span>
+            {% if r.critical_count > 0 %}<span class="badge badge-sev-Critical">{{ r.critical_count }} Crit</span>{% endif %}
+            {% if r.high_count > 0 %}<span class="badge badge-sev-High">{{ r.high_count }} High</span>{% endif %}
+          </td>
+          <td class="text-secondary small js-local-dt">{{ r.created_at }}</td>
+          <td class="text-end">
+            <a href="/reviews/{{ r.id }}" class="btn btn-sm btn-outline-info">Inspect</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-center py-5">
+    <i class="bi bi-shield-plus fs-1 text-info"></i>
+    <p class="text-secondary mt-2 mb-3">No code reviews yet. Upload a Python, JS, Java, or C/C++ file to begin.</p>
+    <a href="/scan" class="btn btn-info fw-semibold">Start First Code Review</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const isLightMode = document.documentElement.getAttribute('data-bs-theme') === 'light';
+  const chartInk = isLightMode ? '#43494E' : '#9EA5A8';
+  const chartGrid = isLightMode ? 'rgba(10, 12, 14, 0.12)' : 'rgba(237, 231, 220, 0.11)';
+  const chartBar = isLightMode ? '#0A0C0E' : '#EDE7DC';
+
+  const totalVulns = {{ stats.total_vulnerabilities | int }};
+  if (totalVulns > 0 && document.getElementById('sevChart')) {
+    new Chart(document.getElementById('sevChart'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
+        datasets: [{
+          data: [
+            {{ stats.critical_issues | int }},
+            {{ stats.high_issues | int }},
+            {{ stats.medium_issues | int }},
+            {{ stats.low_issues | int }},
+            {{ stats.info_issues | int }}
+          ],
+          backgroundColor: ['#D9534F', '#E8913C', '#C89D47', '#2E6B72', '#6C7378'],
+          borderColor: isLightMode ? '#EDE7DC' : '#0A0C0E',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'right', labels: { color: chartInk, font: { family: 'Sora', size: 11 } } } }
+      }
+    });
+  }
+
+  const owaspData = {{ stats.owasp_breakdown | tojson }};
+  if (owaspData.length > 0 && document.getElementById('owaspChart')) {
+    new Chart(document.getElementById('owaspChart'), {
+      type: 'bar',
+      data: {
+        labels: owaspData.map(x => x.owasp_category.replace(' - ', '\n')),
+        datasets: [{
+          label: 'Issues',
+          data: owaspData.map(x => x.cnt),
+          backgroundColor: chartBar,
+          borderRadius: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: chartInk, font: { family: 'Sora', size: 10.5 } }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { color: chartInk, stepSize: 1, font: { family: 'Sora', size: 10.5 } }, grid: { color: chartGrid } }
+        }
+      }
+    });
+  }
+</script>
+{% endblock %}
