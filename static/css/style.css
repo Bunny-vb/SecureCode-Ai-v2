@@ -536,28 +536,71 @@ textarea:focus-visible {
 [data-bs-theme="light"] .badge-sev-Low { color: var(--accent-teal) !important; }
 [data-bs-theme="light"] .badge-sev-Medium { color: #8c6414 !important; }
 
-/* Score Gauge (Flat Ring Rule) */
-.score-circle {
+/* Score Gauge (Dark Label Editorial Shield Crest) */
+.score-shield {
+  position: relative;
   width: 112px;
-  height: 112px;
-  border-radius: 50%;
+  height: 126px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-primary);
+}
+
+.score-shield-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.score-shield-outer {
+  fill: var(--bg-ground);
+  stroke: var(--hairline-strong);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.score-shield-inner {
+  fill: none;
+  stroke: var(--hairline);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.score-shield.score-good .score-shield-outer { stroke: var(--accent-teal); }
+.score-shield.score-fair .score-shield-outer { stroke: var(--accent-amber); }
+.score-shield.score-bad .score-shield-outer { stroke: var(--accent-danger); }
+
+.score-shield.score-good .score-shield-val { color: #5eb0ba; }
+[data-bs-theme="light"] .score-shield.score-good .score-shield-val { color: var(--accent-teal); }
+.score-shield.score-fair .score-shield-val { color: var(--accent-amber); }
+.score-shield.score-bad .score-shield-val { color: var(--accent-danger); }
+
+.score-shield-content {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background-color: var(--bg-ground);
-  border: 1.5px solid var(--hairline);
-  color: var(--ink-primary);
+  padding-bottom: 10px;
+  line-height: 1.05;
 }
 
-.score-circle .fs-3 {
+.score-shield-val {
   font-family: 'Syne', sans-serif;
+  font-size: 1.85rem;
   font-weight: 800;
+  letter-spacing: -0.03em;
 }
 
-.score-circle.score-good { border-color: var(--accent-teal); }
-.score-circle.score-fair { border-color: var(--accent-amber); }
-.score-circle.score-bad { border-color: var(--accent-danger); }
+.score-shield-max {
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
 
 /* Code Viewer, Syntax Highlighting, Diff & Vulnerability Blocks */
 .code-panel-bar {

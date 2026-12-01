@@ -300,3 +300,5 @@ def test_review_detail_highlights_vulnerable_lines_and_diff(tmp_path):
     assert "js-code-highlight" in resp.text
     assert "js-diff-highlight" in resp.text
     assert "Flagged Line" in resp.text
+    assert "score-shield" in resp.text
+    assert "score-shield-svg" in resp.text
