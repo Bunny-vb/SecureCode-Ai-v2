@@ -152,14 +152,56 @@
 
 {% block scripts %}
 <script>
-  const isLightMode = document.documentElement.getAttribute('data-bs-theme') === 'light';
-  const chartInk = isLightMode ? '#43494E' : '#9EA5A8';
-  const chartGrid = isLightMode ? 'rgba(10, 12, 14, 0.12)' : 'rgba(237, 231, 220, 0.11)';
-  const chartBar = isLightMode ? '#0A0C0E' : '#EDE7DC';
+  function getChartPalette() {
+    const isLight = document.documentElement.getAttribute('data-bs-theme') === 'light';
+    if (isLight) {
+      return {
+        ink: '#2B3035',
+        grid: 'rgba(10, 12, 14, 0.12)',
+        cardBg: '#E4DDD0',
+        tooltipBg: '#EDE7DC',
+        tooltipInk: '#0A0C0E',
+        tooltipBorder: 'rgba(184, 101, 22, 0.65)',
+        sevColors: ['#B33430', '#B86516', '#9A6F16', '#20575E', '#575E63'],
+        barColors: ['#B33430', '#B86516', '#20575E', '#8C6414', '#3B4248', '#A34832', '#2E7680', '#705A3E'],
+        barBorder: '#0A0C0E',
+      };
+    }
+    return {
+      ink: '#C9CED1',
+      grid: 'rgba(237, 231, 220, 0.10)',
+      cardBg: '#101317',
+      tooltipBg: '#0A0C0E',
+      tooltipInk: '#EDE7DC',
+      tooltipBorder: 'rgba(232, 145, 60, 0.65)',
+      sevColors: ['#D9534F', '#E8913C', '#C89D47', '#4AA3AD', '#7A8288'],
+      barColors: ['#D9534F', '#E8913C', '#4AA3AD', '#C89D47', '#D6CFC2', '#E06D53', '#5EB0BA', '#B89B72'],
+      barBorder: '#EDE7DC',
+    };
+  }
 
+  function owaspBarColors(items, palette) {
+    return items.map((item, idx) => {
+      const cat = String(item.owasp_category || '').toLowerCase();
+      if (cat.includes('injection')) return palette.barColors[0];
+      if (cat.includes('cryptographic')) return palette.barColors[1];
+      if (cat.includes('access control')) return palette.barColors[2];
+      if (cat.includes('authentication')) return palette.barColors[3];
+      if (cat.includes('vulnerable') || cat.includes('components')) return palette.barColors[4];
+      if (cat.includes('integrity')) return palette.barColors[5];
+      if (cat.includes('misconfiguration')) return palette.barColors[6];
+      if (cat.includes('design')) return palette.barColors[7];
+      return palette.barColors[idx % palette.barColors.length];
+    });
+  }
+
+  let sevChartInstance = null;
+  let owaspChartInstance = null;
+
+  const initialPalette = getChartPalette();
   const totalVulns = {{ stats.total_vulnerabilities | int }};
   if (totalVulns > 0 && document.getElementById('sevChart')) {
-    new Chart(document.getElementById('sevChart'), {
+    sevChartInstance = new Chart(document.getElementById('sevChart'), {
       type: 'doughnut',
       data: {
         labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
@@ -171,42 +213,95 @@
             {{ stats.low_issues | int }},
             {{ stats.info_issues | int }}
           ],
-          backgroundColor: ['#D9534F', '#E8913C', '#C89D47', '#2E6B72', '#6C7378'],
-          borderColor: isLightMode ? '#EDE7DC' : '#0A0C0E',
+          backgroundColor: initialPalette.sevColors,
+          borderColor: initialPalette.cardBg,
           borderWidth: 2
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'right', labels: { color: chartInk, font: { family: 'Sora', size: 11 } } } }
+        plugins: {
+          legend: { position: 'right', labels: { color: initialPalette.ink, font: { family: 'Sora', size: 11 } } },
+          tooltip: {
+            backgroundColor: initialPalette.tooltipBg,
+            titleColor: initialPalette.tooltipInk,
+            bodyColor: initialPalette.tooltipInk,
+            borderColor: initialPalette.tooltipBorder,
+            borderWidth: 1
+          }
+        }
       }
     });
   }
 
   const owaspData = {{ stats.owasp_breakdown | tojson }};
   if (owaspData.length > 0 && document.getElementById('owaspChart')) {
-    new Chart(document.getElementById('owaspChart'), {
+    owaspChartInstance = new Chart(document.getElementById('owaspChart'), {
       type: 'bar',
       data: {
-        labels: owaspData.map(x => x.owasp_category.replace(' - ', '\n')),
+        labels: owaspData.map(x => String(x.owasp_category || '').split(' - ')),
         datasets: [{
           label: 'Issues',
           data: owaspData.map(x => x.cnt),
-          backgroundColor: chartBar,
-          borderRadius: 2
+          backgroundColor: owaspBarColors(owaspData, initialPalette),
+          hoverBorderColor: initialPalette.barBorder,
+          hoverBorderWidth: 1,
+          borderRadius: 4,
+          maxBarThickness: 54
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: initialPalette.tooltipBg,
+            titleColor: initialPalette.tooltipInk,
+            bodyColor: initialPalette.tooltipInk,
+            borderColor: initialPalette.tooltipBorder,
+            borderWidth: 1
+          }
+        },
         scales: {
-          x: { ticks: { color: chartInk, font: { family: 'Sora', size: 10.5 } }, grid: { display: false } },
-          y: { beginAtZero: true, ticks: { color: chartInk, stepSize: 1, font: { family: 'Sora', size: 10.5 } }, grid: { color: chartGrid } }
+          x: { ticks: { color: initialPalette.ink, font: { family: 'Sora', size: 10.5 } }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { color: initialPalette.ink, stepSize: 1, font: { family: 'Sora', size: 10.5 } }, grid: { color: initialPalette.grid } }
         }
       }
     });
   }
+
+  function refreshDashboardCharts() {
+    const p = getChartPalette();
+    if (sevChartInstance) {
+      sevChartInstance.data.datasets[0].backgroundColor = p.sevColors;
+      sevChartInstance.data.datasets[0].borderColor = p.cardBg;
+      sevChartInstance.options.plugins.legend.labels.color = p.ink;
+      Object.assign(sevChartInstance.options.plugins.tooltip, {
+        backgroundColor: p.tooltipBg,
+        titleColor: p.tooltipInk,
+        bodyColor: p.tooltipInk,
+        borderColor: p.tooltipBorder
+      });
+      sevChartInstance.update();
+    }
+    if (owaspChartInstance) {
+      owaspChartInstance.data.datasets[0].backgroundColor = owaspBarColors(owaspData, p);
+      owaspChartInstance.data.datasets[0].hoverBorderColor = p.barBorder;
+      owaspChartInstance.options.scales.x.ticks.color = p.ink;
+      owaspChartInstance.options.scales.y.ticks.color = p.ink;
+      owaspChartInstance.options.scales.y.grid.color = p.grid;
+      Object.assign(owaspChartInstance.options.plugins.tooltip, {
+        backgroundColor: p.tooltipBg,
+        titleColor: p.tooltipInk,
+        bodyColor: p.tooltipInk,
+        borderColor: p.tooltipBorder
+      });
+      owaspChartInstance.update();
+    }
+  }
+
+  window.addEventListener('scr:themechange', refreshDashboardCharts);
 </script>
 {% endblock %}

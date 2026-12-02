@@ -256,6 +256,9 @@ def test_dashboard_escapes_script_breakout_in_owasp_chart(tmp_path):
     dash = client.get("/dashboard")
     assert dash.status_code == 200
     assert "</script><script>alert(1)</script>" not in dash.text
+    assert "getChartPalette" in dash.text
+    assert "refreshDashboardCharts" in dash.text
+    assert "scr:themechange" in dash.text
 
 
 def test_review_detail_highlights_vulnerable_lines_and_diff(tmp_path):

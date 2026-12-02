@@ -20,6 +20,7 @@ function toggleTheme() {
   document.documentElement.setAttribute('data-bs-theme', next);
   localStorage.setItem('scr_label_theme', next);
   syncThemeButton();
+  window.dispatchEvent(new CustomEvent('scr:themechange', { detail: { theme: next } }));
 }
 
 function formatUtcDatesToLocalAmPm() {
