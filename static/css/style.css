@@ -171,6 +171,36 @@ hr {
   color: var(--accent-amber) !important;
 }
 
+.brand-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-logo {
+  display: block;
+  object-fit: contain;
+}
+
+.brand-logo-nav {
+  width: 28px;
+  height: 28px;
+}
+
+.brand-logo-auth {
+  width: 52px;
+  height: 52px;
+}
+
+.brand-logo-footer {
+  width: 18px;
+  height: 18px;
+}
+
+[data-bs-theme="dark"] .brand-logo-light { display: none !important; }
+[data-bs-theme="light"] .brand-logo-dark { display: none !important; }
+
 .navbar-cyber .nav-link {
   font-family: 'Sora', sans-serif;
   font-size: 10.5px !important;

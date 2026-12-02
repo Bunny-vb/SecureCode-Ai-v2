@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SecureCode AI. — AI-Powered Secure Code Review Assistant</title>
+  <link rel="icon" type="image/png" href="/static/img/favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -77,6 +78,9 @@
     }
 
     .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
       font-family: 'Syne', sans-serif;
       font-size: 15px;
       font-weight: 800;
@@ -255,7 +259,7 @@
 </head>
 <body>
   <header>
-    <a class="brand" href="/">SecureCode AI<span>.</span></a>
+    <a class="brand" href="/"><img src="/static/img/logo-dark.png" alt="" width="28" height="28" style="display:block;" />SecureCode AI<span>.</span></a>
     <nav>
       <a href="#capabilities" class="hide-sm">Capabilities</a>
       <a href="#stack" class="hide-sm">Architecture</a>

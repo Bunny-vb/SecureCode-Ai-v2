@@ -302,3 +302,11 @@ def test_review_detail_highlights_vulnerable_lines_and_diff(tmp_path):
     assert "Flagged Line" in resp.text
     assert "score-shield" in resp.text
     assert "score-shield-svg" in resp.text
+
+    login_html = client.get("/login").text
+    assert "/static/img/favicon.png" in login_html
+    assert "/static/img/logo-dark.png" in login_html
+    assert "/static/img/logo-light.png" in login_html
+    assert client.get("/static/img/favicon.png").status_code == 200
+    assert client.get("/static/img/logo-dark.png").status_code == 200
+    assert client.get("/static/img/logo-light.png").status_code == 200
