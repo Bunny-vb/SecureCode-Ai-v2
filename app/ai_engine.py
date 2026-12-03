@@ -124,14 +124,14 @@ async def _call_gemini_api(
     for fb in (
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
-        "gemini-3.5-flash",
+        "gemini-flash-lite-latest",
         "gemini-3-flash-preview",
     ):
         if fb not in candidates_models:
             candidates_models.append(fb)
 
     last_err = ""
-    async with httpx.AsyncClient(timeout=httpx.Timeout(18.0, connect=4.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
         for idx, m_name in enumerate(candidates_models):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent"
             try:
@@ -145,7 +145,7 @@ async def _call_gemini_api(
                     try:
                         detail = resp.json().get("error", {}).get("message", "")
                     except Exception:
-                        detail = resp.text[:120]
+                        detail = resp.text[:140]
                     last_err = f"HTTP {resp.status_code}" + (f": {detail}" if detail else "")
                     if resp.status_code in {404, 429, 503} and idx < len(candidates_models) - 1:
                         continue
@@ -153,17 +153,25 @@ async def _call_gemini_api(
                 data = resp.json()
                 candidates = data.get("candidates") or []
                 if not candidates:
-                    return None, "Empty Gemini response"
+                    block_reason = data.get("promptFeedback", {}).get("blockReason", "")
+                    return None, f"Empty Gemini response ({block_reason})" if block_reason else "Empty Gemini response"
                 parts = candidates[0].get("content", {}).get("parts", [])
-                text = "".join(p.get("text", "") for p in parts).strip()
-                return (text or None), ("" if text else "Blank Gemini response")
+                text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                if not text:
+                    text = "".join(p.get("text", "") for p in parts).strip()
+                if not text:
+                    finish_reason = candidates[0].get("finishReason", "")
+                    return None, f"Blank Gemini response ({finish_reason})" if finish_reason else "Blank Gemini response"
+                return text, ""
             except httpx.TimeoutException as exc:
-                last_err = f"{type(exc).__name__}: {exc}"
-                if idx < len(candidates_models) - 1:
+                msg = str(exc).strip() or "Request timed out after 60s"
+                last_err = f"{type(exc).__name__}: {msg}"
+                if idx == 0 and idx < len(candidates_models) - 1:
                     continue
                 return None, last_err
             except Exception as exc:
-                return None, f"{type(exc).__name__}: {exc}"
+                msg = str(exc).strip() or "Network connection error"
+                return None, f"{type(exc).__name__}: {msg}"
 
     return None, last_err or "Gemini request failed"
 
@@ -196,14 +204,14 @@ async def _call_openai_compatible_api(
         payload["response_format"] = {"type": "json_object"}
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=4.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code != 200:
                 detail = ""
                 try:
                     detail = resp.json().get("error", {}).get("message", "")
                 except Exception:
-                    detail = resp.text[:120]
+                    detail = resp.text[:140]
                 return None, f"HTTP {resp.status_code}" + (f": {detail}" if detail else "")
             data = resp.json()
             choices = data.get("choices") or []
@@ -212,7 +220,8 @@ async def _call_openai_compatible_api(
             text = choices[0].get("message", {}).get("content", "").strip()
             return (text or None), ("" if text else "Blank model response")
     except Exception as exc:
-        return None, f"{type(exc).__name__}: {exc}"
+        msg = str(exc).strip() or "Request failed"
+        return None, f"{type(exc).__name__}: {msg}"
 
 
 async def _dispatch_llm_call(
@@ -484,6 +493,7 @@ async def run_ai_code_scan(
         "    }\n"
         "  ]\n"
         "}\n"
+        "Keep each explanation field concise (1-2 clear sentences) so the JSON response is fast and complete. "
         "If the code is completely secure, return an empty vulnerabilities array `[]`."
     )
 
@@ -498,10 +508,11 @@ async def run_ai_code_scan(
     )
 
     if not raw_text:
+        reason = err or "Empty response"
         return {
             "ok": False,
-            "provider_label": f"Local Fallback ({provider_label} failed: {err})",
-            "error": err,
+            "provider_label": f"Local Fallback ({provider_label} failed: {reason})",
+            "error": reason,
             "vulnerabilities": [],
             "summary": "",
             "fixed_code": "",

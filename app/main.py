@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import os
 import secrets
 import sqlite3
 from functools import lru_cache
@@ -76,6 +77,7 @@ from app.security import (
     format_datetime_ampm,
     generate_csrf_token,
     hash_password,
+    is_smtp_configured,
     reset_token_matches_user,
     sanitize_filename,
     send_reset_email,
@@ -375,6 +377,16 @@ async def logout(request: Request, csrf_token: str = Form("")):
 
 @app.get("/forgot-password", response_class=HTMLResponse)
 async def forgot_password_page(request: Request):
+    smtp_ready = is_smtp_configured()
+    is_prod = os.getenv("APP_ENV", "").strip().lower() == "production"
+    show_dev_link = (not is_prod) and (
+        DEV_SHOW_RESET_LINK or os.getenv("DEV_SHOW_RESET_LINK", "0") == "1"
+    )
+    smtp_notice = (
+        "Email sending (SMTP) is not configured in .env yet. Add SMTP_HOST, SMTP_USER, and SMTP_PASSWORD to receive reset emails, or set DEV_SHOW_RESET_LINK=1 for local dev testing."
+        if (not smtp_ready and not is_prod and not show_dev_link)
+        else None
+    )
     return templates.TemplateResponse(
         request,
         "forgot_password.html",
@@ -382,6 +394,7 @@ async def forgot_password_page(request: Request):
             "csrf_token": _csrf_for_request(request),
             "error": None,
             "info": None,
+            "smtp_missing_notice": smtp_notice,
             "demo_reset_url": None,
         },
     )
@@ -404,6 +417,8 @@ async def forgot_password_submit(
                 "csrf_token": _csrf_for_request(request),
                 "error": f"Too many reset requests. Try again in {retry_after} seconds.",
                 "info": None,
+                "smtp_missing_notice": None,
+                "demo_reset_url": None,
             },
             status_code=429,
         )
@@ -418,9 +433,19 @@ async def forgot_password_submit(
                 "csrf_token": _csrf_for_request(request),
                 "error": "Please enter a valid email address.",
                 "info": None,
+                "smtp_missing_notice": None,
+                "demo_reset_url": None,
             },
             status_code=400,
         )
+
+    smtp_ready = is_smtp_configured()
+    is_prod = os.getenv("APP_ENV", "").strip().lower() == "production"
+    show_dev_link = (not is_prod) and (
+        DEV_SHOW_RESET_LINK or os.getenv("DEV_SHOW_RESET_LINK", "0") == "1"
+    )
+    demo_reset_url: str | None = None
+    sent = False
 
     user = get_user_by_email(clean_email)
     if user:
@@ -428,18 +453,38 @@ async def forgot_password_submit(
         reset_url = f"{PUBLIC_BASE_URL}/reset-password?token={token}"
         sent, err = send_reset_email(user["email"], reset_url)
         if not sent:
+            uvicorn_err_logger = logging.getLogger("uvicorn.error")
             logger.warning("Reset email not sent for user_id=%s: %s", user["id"], err)
-            if DEV_SHOW_RESET_LINK:
-                logger.warning("DEV reset link: %s", reset_url)
+            uvicorn_err_logger.warning("Reset email not sent for user_id=%s: %s", user["id"], err)
+            if show_dev_link:
+                uvicorn_err_logger.warning("DEV password reset link: %s", reset_url)
+                demo_reset_url = f"/reset-password?token={token}"
 
-    # Identical response whether or not the email exists or SMTP is configured
+    if smtp_ready and (sent or not user or is_prod):
+        info_msg = "If that email is registered, password reset instructions have been sent."
+        smtp_notice = None
+    elif smtp_ready:
+        info_msg = None
+        smtp_notice = "Could not deliver reset email via SMTP. Check your SMTP credentials and server logs."
+    elif show_dev_link:
+        info_msg = "Local dev mode active. If that email is registered, open the reset link below."
+        smtp_notice = None
+    elif not is_prod:
+        info_msg = None
+        smtp_notice = "SMTP email is not configured in .env, so no reset email was sent. Add SMTP_HOST/SMTP_USER/SMTP_PASSWORD in .env, or set DEV_SHOW_RESET_LINK=1 for local dev testing."
+    else:
+        info_msg = "If that email is registered, password reset instructions have been sent."
+        smtp_notice = None
+
     return templates.TemplateResponse(
         request,
         "forgot_password.html",
         {
             "csrf_token": _csrf_for_request(request),
             "error": None,
-            "info": "If that email is registered, password reset instructions have been sent.",
+            "info": info_msg,
+            "smtp_missing_notice": smtp_notice,
+            "demo_reset_url": demo_reset_url,
         },
     )
 

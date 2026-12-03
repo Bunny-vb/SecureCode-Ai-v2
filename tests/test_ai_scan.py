@@ -176,3 +176,27 @@ def test_hybrid_scan_route_merges_sast_and_ai_findings(tmp_path: Path):
     assert "Hybrid: SAST + Google Gemini" in resp.text
     assert "Missing Authorization / IDOR" in resp.text
     assert "Insecure Cryptography" in resp.text or "Weak Password Handling" in resp.text
+
+
+def test_gemini_timeout_never_leaves_blank_error_reason():
+    import httpx
+    from app.ai_engine import _call_gemini_api
+
+    class _TimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("")
+
+    with patch("app.ai_engine.httpx.AsyncClient", new=_TimeoutClient):
+        text, err = asyncio.run(_call_gemini_api("test", "AIzaFakeKey", "gemini-3.5-flash-lite"))
+
+    assert text is None
+    assert "ReadTimeout:" in err and "timed out" in err.lower()

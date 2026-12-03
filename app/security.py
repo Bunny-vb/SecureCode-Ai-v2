@@ -177,14 +177,33 @@ def reset_token_matches_user(token_data: dict, current_password_hash: str) -> bo
     return hmac.compare_digest(str(token_data.get("fp", "")), expected_fp)
 
 
+def is_smtp_configured() -> bool:
+    """Return True when SMTP host (and credentials for non-local relays) is configured."""
+    host = (os.getenv("SMTP_HOST") or SMTP_HOST or "").strip()
+    if not host:
+        return False
+    if host in {"127.0.0.1", "localhost", "::1"}:
+        return True
+    user = (os.getenv("SMTP_USER") or SMTP_USER or "").strip()
+    pw = (os.getenv("SMTP_PASSWORD") or SMTP_PASSWORD or "").strip()
+    return bool(user and pw)
+
+
 def send_reset_email(to_email: str, reset_url: str) -> tuple[bool, str]:
-    """Send password reset email via SMTP if configured. Returns (sent_via_smtp, error_or_note)."""
-    if not SMTP_HOST or not SMTP_USER or not SMTP_PASSWORD:
+    """Send password reset email via SMTP (SSL on 465 or STARTTLS). Returns (sent_via_smtp, error_or_note)."""
+    host = (os.getenv("SMTP_HOST") or SMTP_HOST or "").strip()
+    port_raw = os.getenv("SMTP_PORT", "").strip()
+    port = int(port_raw) if port_raw.isdigit() else SMTP_PORT
+    user = (os.getenv("SMTP_USER") or SMTP_USER or "").strip()
+    password = (os.getenv("SMTP_PASSWORD") or SMTP_PASSWORD or "").strip()
+    sender = (os.getenv("SMTP_FROM") or SMTP_FROM or user or "noreply@securecode.local").strip()
+
+    if not is_smtp_configured():
         return False, "SMTP not configured"
 
     msg = EmailMessage()
     msg["Subject"] = "SecureCode AI - Password Reset Request"
-    msg["From"] = SMTP_FROM
+    msg["From"] = sender
     msg["To"] = to_email
     msg.set_content(
         "Hello,\n\n"
@@ -193,10 +212,20 @@ def send_reset_email(to_email: str, reset_url: str) -> tuple[bool, str]:
         "If you did not request this, you can safely ignore this email.\n"
     )
     try:
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASSWORD)
-            server.send_message(msg)
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=10) as server:
+                if user and password:
+                    server.login(user, password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as server:
+                server.ehlo()
+                if server.has_extn("starttls"):
+                    server.starttls()
+                    server.ehlo()
+                if user and password:
+                    server.login(user, password)
+                server.send_message(msg)
         return True, ""
     except Exception as exc:
         return False, str(exc)

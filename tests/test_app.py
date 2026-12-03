@@ -313,3 +313,51 @@ def test_review_detail_highlights_vulnerable_lines_and_diff(tmp_path):
     assert client.get("/static/img/favicon.png").status_code == 200
     assert client.get("/static/img/logo-dark.png").status_code == 200
     assert client.get("/static/img/logo-light.png").status_code == 200
+
+
+def test_forgot_password_dev_link_and_smtp_ssl_support(tmp_path, monkeypatch):
+    import smtplib
+    from unittest.mock import MagicMock
+    from app import security
+
+    _setup_isolated_db(tmp_path)
+    client = TestClient(app)
+    reg = client.get("/register")
+    csrf = _extract_csrf(reg.text)
+    client.post(
+        "/register",
+        data={
+            "username": "fp_tester",
+            "email": "fp@example.com",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "csrf_token": csrf,
+        },
+        follow_redirects=True,
+    )
+
+    # 1. Explicit DEV_SHOW_RESET_LINK=1 works in dev (non-production) when SMTP is unset
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DEV_SHOW_RESET_LINK", "1")
+    fp_page = client.get("/forgot-password")
+    fp_csrf = _extract_csrf(fp_page.text)
+    fp_dev = client.post("/forgot-password", data={"email": "fp@example.com", "csrf_token": fp_csrf})
+    assert fp_dev.status_code == 200
+    assert "/reset-password?token=" in fp_dev.text
+
+    # 2. Never leak dev reset link when APP_ENV=production even if DEV_SHOW_RESET_LINK=1
+    monkeypatch.setenv("APP_ENV", "production")
+    fp_prod = client.post("/forgot-password", data={"email": "fp@example.com", "csrf_token": fp_csrf})
+    assert fp_prod.status_code == 200
+    assert "/reset-password?token=" not in fp_prod.text
+
+    # 3. send_reset_email supports SMTP_SSL on port 465
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_PORT", "465")
+    monkeypatch.setenv("SMTP_USER", "sender@example.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "app-pass")
+    mock_ssl = MagicMock()
+    monkeypatch.setattr(smtplib, "SMTP_SSL", mock_ssl)
+    ok, err = security.send_reset_email("fp@example.com", "https://example.com/reset-password?token=abc")
+    assert ok is True and err == ""
+    mock_ssl.assert_called_once_with("smtp.example.com", 465, timeout=10)
