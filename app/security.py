@@ -389,3 +389,23 @@ def format_datetime_ampm(dt_str: str) -> str:
         except ValueError:
             continue
     return raw
+
+
+def validate_avatar_image(raw: bytes, max_bytes: int) -> tuple[bool, str, str]:
+    """Validate uploaded avatar bytes by size and magic-byte signature (no SVG/scripts)."""
+    if not raw:
+        return False, "", "Uploaded image file is empty."
+    if len(raw) > max_bytes:
+        max_mb = max(1, max_bytes // (1024 * 1024))
+        return False, "", f"Profile picture must be {max_mb} MB or smaller."
+
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True, ".png", ""
+    if raw.startswith(b"\xff\xd8\xff"):
+        return True, ".jpg", ""
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return True, ".gif", ""
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return True, ".webp", ""
+
+    return False, "", "Unsupported image format. Please upload a PNG, JPG, GIF, or WEBP image."

@@ -33,12 +33,14 @@ from app.ai_engine import (
     get_configured_providers,
     run_ai_code_scan,
 )
+import app.config as app_config
 from app.config import (
     COOKIE_SECURE,
     CSRF_ANON_COOKIE_NAME,
     DAILY_LLM_QUOTA,
     DEV_SHOW_RESET_LINK,
     LANGUAGE_OPTIONS,
+    MAX_AVATAR_BYTES,
     MAX_UPLOAD_BYTES,
     PUBLIC_BASE_URL,
     SAMPLES_DIR,
@@ -52,6 +54,7 @@ from app.database import (
     check_and_increment_llm_quota,
     create_user,
     delete_review,
+    email_taken_by_other,
     get_dashboard_stats,
     get_review_detail,
     get_user_by_email,
@@ -61,7 +64,10 @@ from app.database import (
     init_db,
     save_review,
     update_user_password,
+    update_user_profile,
+    update_user_profile_picture,
     user_exists,
+    username_taken_by_other,
 )
 from app.github_fetcher import fetch_github_source
 from app.report_pdf import generate_pdf_report
@@ -81,6 +87,7 @@ from app.security import (
     reset_token_matches_user,
     sanitize_filename,
     send_reset_email,
+    validate_avatar_image,
     validate_password_strength,
     validate_uploaded_code,
     verify_csrf_token,
@@ -590,6 +597,181 @@ async def reset_password_submit(
             "csrf_token": _csrf_for_request(request),
             "error": None,
             "info": "Your password has been reset successfully. You can now sign in with your new password.",
+        },
+    )
+
+
+# ---------------- Profile Routes ---------------- #
+
+
+def _delete_avatar_file(picture_url: str | None) -> None:
+    """Safely remove an existing avatar file inside PROFILE_UPLOAD_DIR."""
+    if not picture_url or not picture_url.startswith("/static/uploads/avatars/"):
+        return
+    filename = Path(picture_url).name
+    if not filename:
+        return
+    upload_dir = app_config.PROFILE_UPLOAD_DIR.resolve()
+    target = (upload_dir / filename).resolve()
+    if target.parent == upload_dir and target.is_file():
+        try:
+            target.unlink()
+        except OSError:
+            pass
+
+
+@app.get("/profile", response_class=HTMLResponse)
+async def profile_page(request: Request):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+    return templates.TemplateResponse(
+        request,
+        "profile.html",
+        {
+            "user": user,
+            "csrf_token": _csrf_for_request(request),
+            "active_page": "profile",
+            "error": None,
+            "info": None,
+        },
+    )
+
+
+@app.post("/profile", response_class=HTMLResponse)
+async def profile_update(
+    request: Request,
+    username: str = Form(...),
+    email: str = Form(...),
+    profile_picture: UploadFile | None = File(None),
+    csrf_token: str = Form(""),
+):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+    _check_csrf(request, csrf_token)
+
+    new_username = username.strip()
+    new_email = email.strip().lower()
+
+    if not USERNAME_RE.match(new_username):
+        err = "Username must be 3-32 characters using letters, numbers, '.', '_', or '-'."
+    elif not EMAIL_RE.match(new_email):
+        err = "Please enter a valid email address."
+    elif username_taken_by_other(new_username, user["id"]):
+        err = "That username is already taken by another account."
+    elif email_taken_by_other(new_email, user["id"]):
+        err = "That email address is already registered to another account."
+    else:
+        err = ""
+
+    new_picture_url: str | None = None
+    update_picture = False
+    if not err and profile_picture and profile_picture.filename:
+        raw_bytes = await profile_picture.read(MAX_AVATAR_BYTES + 1)
+        ok_img, ext, img_err = validate_avatar_image(raw_bytes, MAX_AVATAR_BYTES)
+        if not ok_img:
+            err = img_err
+        else:
+            upload_dir = app_config.PROFILE_UPLOAD_DIR
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = f"avatar_{user['id']}_{secrets.token_hex(8)}{ext}"
+            dest = upload_dir / safe_name
+            dest.write_bytes(raw_bytes)
+            new_picture_url = f"/static/uploads/avatars/{safe_name}"
+            update_picture = True
+
+    if err:
+        return templates.TemplateResponse(
+            request,
+            "profile.html",
+            {
+                "user": {**user, "username": new_username, "email": new_email},
+                "csrf_token": _csrf_for_request(request),
+                "active_page": "profile",
+                "error": err,
+                "info": None,
+            },
+            status_code=400,
+        )
+
+    old_picture_url = user.get("profile_picture")
+    try:
+        update_user_profile(
+            user["id"],
+            new_username,
+            new_email,
+            profile_picture=new_picture_url,
+            update_picture=update_picture,
+        )
+    except sqlite3.IntegrityError:
+        if new_picture_url:
+            _delete_avatar_file(new_picture_url)
+        return templates.TemplateResponse(
+            request,
+            "profile.html",
+            {
+                "user": user,
+                "csrf_token": _csrf_for_request(request),
+                "active_page": "profile",
+                "error": "That username or email is already in use.",
+                "info": None,
+            },
+            status_code=400,
+        )
+
+    if update_picture and old_picture_url and old_picture_url != new_picture_url:
+        _delete_avatar_file(old_picture_url)
+
+    updated_user = get_user_by_id(user["id"]) or user
+    new_token: str | None = None
+    if new_username != user["username"]:
+        new_token = create_session_token(
+            updated_user["id"],
+            updated_user["username"],
+            int(updated_user.get("session_version", 1)),
+        )
+        csrf_for_page = generate_csrf_token(new_token)
+    else:
+        csrf_for_page = _csrf_for_request(request)
+
+    resp = templates.TemplateResponse(
+        request,
+        "profile.html",
+        {
+            "user": updated_user,
+            "csrf_token": csrf_for_page,
+            "active_page": "profile",
+            "error": None,
+            "info": "Profile updated successfully.",
+        },
+    )
+    if new_token:
+        _set_session_cookie(resp, request, new_token)
+    return resp
+
+
+@app.post("/profile/remove-picture", response_class=HTMLResponse)
+async def profile_remove_picture(request: Request, csrf_token: str = Form("")):
+    user = _current_user(request)
+    if not user:
+        return RedirectResponse(url="/login", status_code=302)
+    _check_csrf(request, csrf_token)
+
+    old_picture_url = user.get("profile_picture")
+    update_user_profile_picture(user["id"], None)
+    _delete_avatar_file(old_picture_url)
+
+    updated_user = get_user_by_id(user["id"]) or user
+    return templates.TemplateResponse(
+        request,
+        "profile.html",
+        {
+            "user": updated_user,
+            "csrf_token": _csrf_for_request(request),
+            "active_page": "profile",
+            "error": None,
+            "info": "Profile picture removed.",
         },
     )
 

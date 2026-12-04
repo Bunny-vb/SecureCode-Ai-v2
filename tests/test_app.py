@@ -361,3 +361,95 @@ def test_forgot_password_dev_link_and_smtp_ssl_support(tmp_path, monkeypatch):
     ok, err = security.send_reset_email("fp@example.com", "https://example.com/reset-password?token=abc")
     assert ok is True and err == ""
     mock_ssl.assert_called_once_with("smtp.example.com", 465, timeout=10)
+
+
+def test_profile_edit_username_email_and_picture(tmp_path, monkeypatch):
+    _setup_isolated_db(tmp_path)
+    avatar_dir = tmp_path / "avatars"
+    monkeypatch.setattr(config, "PROFILE_UPLOAD_DIR", avatar_dir)
+    client = TestClient(app)
+
+    # Unauthenticated /profile redirects to /login
+    anon_resp = client.get("/profile", follow_redirects=False)
+    assert anon_resp.status_code == 302
+    assert anon_resp.headers["location"] == "/login"
+
+    # Register user A and user B
+    reg_a = client.get("/register")
+    client.post(
+        "/register",
+        data={
+            "username": "prof_alice",
+            "email": "prof_alice@example.com",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "csrf_token": _extract_csrf(reg_a.text),
+        },
+        follow_redirects=True,
+    )
+
+    client_b = TestClient(app)
+    reg_b = client_b.get("/register")
+    client_b.post(
+        "/register",
+        data={
+            "username": "prof_bob",
+            "email": "prof_bob@example.com",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "csrf_token": _extract_csrf(reg_b.text),
+        },
+        follow_redirects=True,
+    )
+
+    # View profile page
+    prof_page = client.get("/profile")
+    assert prof_page.status_code == 200
+    assert "prof_alice" in prof_page.text
+    assert "prof_alice@example.com" in prof_page.text
+    csrf = _extract_csrf(prof_page.text)
+
+    # Reject duplicate username taken by Bob
+    dup_resp = client.post(
+        "/profile",
+        data={"username": "prof_bob", "email": "prof_alice@example.com", "csrf_token": csrf},
+    )
+    assert dup_resp.status_code == 400
+    assert "already taken" in dup_resp.text
+
+    # Reject invalid image payload (e.g. SVG/XSS disguised as PNG)
+    bad_img_resp = client.post(
+        "/profile",
+        data={"username": "prof_alice", "email": "prof_alice@example.com", "csrf_token": csrf},
+        files={"profile_picture": ("evil.png", b"<svg onload=alert(1)>", "image/png")},
+    )
+    assert bad_img_resp.status_code == 400
+    assert "Unsupported image format" in bad_img_resp.text
+
+    # Valid update: username + email + PNG profile picture
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    ok_resp = client.post(
+        "/profile",
+        data={"username": "prof_alice_new", "email": "alice_new@example.com", "csrf_token": csrf},
+        files={"profile_picture": ("avatar.png", png_bytes, "image/png")},
+    )
+    assert ok_resp.status_code == 200
+    assert "Profile updated successfully." in ok_resp.text
+    assert "prof_alice_new" in ok_resp.text
+    assert "alice_new@example.com" in ok_resp.text
+    assert "/static/uploads/avatars/" in ok_resp.text
+
+    saved_files = list(avatar_dir.glob("avatar_*.png"))
+    assert len(saved_files) == 1
+
+    # Session remains valid after username change
+    dash_resp = client.get("/dashboard")
+    assert dash_resp.status_code == 200
+    assert "prof_alice_new" in dash_resp.text
+
+    # Remove profile picture
+    prof_csrf = _extract_csrf(ok_resp.text)
+    rem_resp = client.post("/profile/remove-picture", data={"csrf_token": prof_csrf})
+    assert rem_resp.status_code == 200
+    assert "Profile picture removed." in rem_resp.text
+    assert list(avatar_dir.glob("avatar_*.png")) == []

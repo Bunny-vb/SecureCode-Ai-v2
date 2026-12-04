@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Profile | SecureCode AI{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <span class="label-caps d-inline-block mb-1"><span class="accent-dot-teal me-2"></span>Account Settings</span>
+    <h3 class="fw-bold mb-1">Developer Profile</h3>
+    <p class="text-secondary small mb-0">Manage your username, email address, and profile picture</p>
+  </div>
+  <a href="/dashboard" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+  </a>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card card-cyber p-4 h-100 text-center">
+      <div class="mb-3 d-flex justify-content-center">
+        <div class="profile-avatar-frame">
+          {% if user.profile_picture %}
+          <img id="avatarPreviewImg" src="{{ user.profile_picture }}" alt="{{ user.username }} avatar" class="profile-avatar-img" />
+          <div id="avatarFallback" class="profile-avatar-fallback d-none">
+            {{ user.username[:1]|upper }}
+          </div>
+          {% else %}
+          <img id="avatarPreviewImg" src="" alt="{{ user.username }} avatar" class="profile-avatar-img d-none" />
+          <div id="avatarFallback" class="profile-avatar-fallback">
+            {{ user.username[:1]|upper }}
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <h5 class="fw-bold mb-1">{{ user.username }}</h5>
+      <p class="text-secondary small mb-3">{{ user.email }}</p>
+
+      <div class="d-flex justify-content-center gap-2 mb-3">
+        <span class="badge px-3 py-2 text-uppercase">{{ user.role }}</span>
+      </div>
+
+      {% if user.profile_picture %}
+      <form method="post" action="/profile/remove-picture" class="mt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-outline-danger btn-sm">
+          <i class="bi bi-trash me-1"></i>Remove Picture
+        </button>
+      </form>
+      {% endif %}
+
+      <hr class="border-secondary my-4" />
+      <div class="text-start small text-secondary">
+        <div class="d-flex justify-content-between mb-1">
+          <span>Member Since</span>
+          <span class="text-body fw-medium">{{ user.created_at | format_dt }}</span>
+        </div>
+        <div class="d-flex justify-content-between">
+          <span>Allowed Formats</span>
+          <span class="text-body fw-medium">PNG, JPG, GIF, WEBP</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card card-cyber p-4">
+      <h6 class="fw-semibold mb-3"><i class="bi bi-person-gear me-2 text-info"></i>Edit Profile Details</h6>
+
+      {% if error %}
+      <div class="alert alert-danger py-2 small" role="alert">
+        <i class="bi bi-exclamation-circle me-1"></i>{{ error }}
+      </div>
+      {% endif %}
+
+      {% if info %}
+      <div class="alert alert-success py-2 small" role="alert">
+        <i class="bi bi-check-circle me-1"></i>{{ info }}
+      </div>
+      {% endif %}
+
+      <form method="post" action="/profile" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+        <div class="mb-3">
+          <label for="profileUsername" class="form-label small fw-semibold">Username</label>
+          <input
+            type="text"
+            id="profileUsername"
+            name="username"
+            class="form-control"
+            value="{{ user.username }}"
+            minlength="3"
+            maxlength="32"
+            pattern="[A-Za-z0-9_.\-]{3,32}"
+            required
+          />
+          <div class="form-text">3–32 characters: letters, numbers, dots, underscores, or hyphens.</div>
+        </div>
+
+        <div class="mb-3">
+          <label for="profileEmail" class="form-label small fw-semibold">Email Address</label>
+          <input
+            type="email"
+            id="profileEmail"
+            name="email"
+            class="form-control"
+            value="{{ user.email }}"
+            required
+          />
+        </div>
+
+        <div class="mb-4">
+          <label for="profilePictureInput" class="form-label small fw-semibold">Profile Picture</label>
+          <input
+            type="file"
+            id="profilePictureInput"
+            name="profile_picture"
+            class="form-control"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+          />
+          <div class="form-text">Optional. Max size 2 MB (PNG, JPG, GIF, or WEBP).</div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+          <button type="submit" class="btn btn-info fw-semibold">
+            <i class="bi bi-check2-circle me-1"></i>Save Changes
+          </button>
+          <a href="/dashboard" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const input = document.getElementById('profilePictureInput');
+    const preview = document.getElementById('avatarPreviewImg');
+    const fallback = document.getElementById('avatarFallback');
+    if (!input || !preview || !fallback) return;
+
+    input.addEventListener('change', function () {
+      const file = this.files && this.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        if (e.target && typeof e.target.result === 'string') {
+          preview.src = e.target.result;
+          preview.classList.remove('d-none');
+          fallback.classList.add('d-none');
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  })();
+</script>
+{% endblock %}

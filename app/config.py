@@ -17,6 +17,7 @@ DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "secure_review.db")))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
+PROFILE_UPLOAD_DIR = STATIC_DIR / "uploads" / "avatars"
 SAMPLES_DIR = BASE_DIR / "samples"
 
 # Session & cookie security
@@ -40,6 +41,7 @@ DEV_SHOW_RESET_LINK = os.getenv("DEV_SHOW_RESET_LINK", "0") == "1"
 
 # Upload and scanning limits (Section 11 security requirements)
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(512 * 1024)))  # 512 KB
+MAX_AVATAR_BYTES = int(os.getenv("MAX_AVATAR_BYTES", str(2 * 1024 * 1024)))  # 2 MB
 SCAN_TIMEOUT_SECONDS = int(os.getenv("SCAN_TIMEOUT_SECONDS", "15"))
 
 ALLOWED_EXTENSIONS: dict[str, str] = {

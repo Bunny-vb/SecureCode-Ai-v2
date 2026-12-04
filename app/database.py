@@ -47,6 +47,7 @@ def init_db(db_path: Path | None = None) -> None:
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'developer',
                 session_version INTEGER NOT NULL DEFAULT 1,
+                profile_picture TEXT DEFAULT NULL,
                 created_at TEXT NOT NULL
             );
 
@@ -124,10 +125,12 @@ def init_db(db_path: Path | None = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_chat_review_id ON chat_messages(review_id);
             """
         )
-        # Lightweight schema migration for existing DBs missing session_version
+        # Lightweight schema migration for existing DBs
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "session_version" not in cols:
             conn.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1;")
+        if "profile_picture" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN profile_picture TEXT DEFAULT NULL;")
 
 
 def create_user(
@@ -177,7 +180,7 @@ def user_exists(username: str, email: str, db_path: Path | None = None) -> bool:
 def get_user_by_id(user_id: int, db_path: Path | None = None) -> dict[str, Any] | None:
     with get_db(db_path) as conn:
         row = conn.execute(
-            "SELECT id, username, email, role, session_version, created_at FROM users WHERE id = ?",
+            "SELECT id, username, email, role, session_version, profile_picture, created_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
         return dict(row) if row else None
@@ -203,6 +206,65 @@ def update_user_password(
         conn.execute(
             "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
             (new_password_hash, user_id),
+        )
+
+
+def username_taken_by_other(
+    username: str, exclude_user_id: int, db_path: Path | None = None
+) -> bool:
+    """Return True if another user already uses this username (case-insensitive)."""
+    with get_db(db_path) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM users WHERE LOWER(username) = LOWER(?) AND id != ?",
+            (username.strip(), exclude_user_id),
+        ).fetchone()
+        return row is not None
+
+
+def email_taken_by_other(
+    email: str, exclude_user_id: int, db_path: Path | None = None
+) -> bool:
+    """Return True if another user already uses this email (case-insensitive)."""
+    with get_db(db_path) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM users WHERE LOWER(email) = LOWER(?) AND id != ?",
+            (email.strip().lower(), exclude_user_id),
+        ).fetchone()
+        return row is not None
+
+
+def update_user_profile(
+    user_id: int,
+    username: str,
+    email: str,
+    profile_picture: str | None = None,
+    update_picture: bool = False,
+    db_path: Path | None = None,
+) -> None:
+    """Update username, email, and optionally profile_picture for a user."""
+    with get_db(db_path) as conn:
+        if update_picture:
+            conn.execute(
+                "UPDATE users SET username = ?, email = ?, profile_picture = ? WHERE id = ?",
+                (username.strip(), email.strip().lower(), profile_picture, user_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE users SET username = ?, email = ? WHERE id = ?",
+                (username.strip(), email.strip().lower(), user_id),
+            )
+
+
+def update_user_profile_picture(
+    user_id: int,
+    profile_picture: str | None,
+    db_path: Path | None = None,
+) -> None:
+    """Update or clear a user's profile_picture path."""
+    with get_db(db_path) as conn:
+        conn.execute(
+            "UPDATE users SET profile_picture = ? WHERE id = ?",
+            (profile_picture, user_id),
         )
 
 

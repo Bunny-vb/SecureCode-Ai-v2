@@ -50,14 +50,24 @@
               Review History
             </a>
           </li>
+          <li class="nav-item">
+            <a class="nav-link {% if active_page == 'profile' %}active{% endif %}" href="/profile">
+              Profile
+            </a>
+          </li>
         </ul>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <button id="themeToggleBtn" type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleTheme()" aria-label="Toggle Dark or Light Mode" title="Switch Dark / Light Mode">
             <i id="themeToggleIcon" class="bi bi-sun-fill me-1 text-accent-amber"></i><span id="themeToggleLabel">Light</span>
           </button>
-          <span class="badge px-3 py-2">
-            <span class="accent-dot-teal me-2"></span>{{ user.username }}
-          </span>
+          <a href="/profile" class="badge px-3 py-2 text-decoration-none d-inline-flex align-items-center gap-2 nav-profile-pill {% if active_page == 'profile' %}border-info{% endif %}" title="Edit Profile">
+            {% if user.profile_picture %}
+            <img src="{{ user.profile_picture }}" alt="{{ user.username }}" class="nav-avatar-img" />
+            {% else %}
+            <span class="accent-dot-teal"></span>
+            {% endif %}
+            <span>{{ user.username }}</span>
+          </a>
           <a href="/scan" class="btn btn-info nav-pill-btn">
             + Scan Code
           </a>
