@@ -107,6 +107,20 @@
               {{ line_severities|length }} Flagged Line{% if line_severities|length != 1 %}s{% endif %}
             </span>
           </div>
+          {% if project_files %}
+          <div class="mb-2 d-flex flex-wrap align-items-center gap-2">
+            <label for="projectFileSelect" class="small text-secondary fw-semibold mb-0">
+              <i class="bi bi-folder2-open me-1 text-info"></i>File ({{ project_files|length }}):
+            </label>
+            <select id="projectFileSelect" class="form-select form-select-sm flex-grow-1" style="max-width: 100%;" onchange="selectProjectFile(this.value, true)">
+              {% for f in project_files %}
+              <option value="{{ f.index }}" {% if f.index == default_file_idx %}selected{% endif %}>
+                {{ f.path }} ({{ f.language }}) — {{ f.vuln_count }} issue{% if f.vuln_count != 1 %}s{% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
           <div class="code-panel-bar">
             <div class="code-legend">
               <span class="legend-chip"><span class="legend-dot dot-danger"></span>Critical / High</span>
@@ -118,6 +132,29 @@
             </button>
           </div>
           <div id="mainCodeViewer" class="code-viewer" data-lang="{{ review.language }}">
+            {% if project_files %}
+            {% for f in project_files %}
+            <div class="project-file-pane {% if f.index != default_file_idx %}d-none{% endif %}" data-file-index="{{ f.index }}" data-lang="{{ f.language }}">
+              {% for item in f.lines %}
+              {% set sev = line_severities.get(item.global_line, '') %}
+              {% set findings_on_line = line_findings.get(item.global_line, []) if line_findings is defined else [] %}
+              {% set primary = findings_on_line[0] if findings_on_line else none %}
+              <div id="src-line-{{ item.global_line }}"
+                   class="code-line {% if sev %}sev-{{ sev }} code-line-vuln{% endif %}"
+                   {% if primary %}data-card-target="{{ primary.card_index }}" title="{{ primary.severity }}: {{ primary.title }} ({{ primary.cwe_id }}) — Click to jump to finding"{% endif %}>
+                <span class="code-line-num">{{ item.local_line }}</span>
+                <span class="code-line-text">{{ item.text }}</span>
+                {% if primary %}
+                <span class="code-line-tag sev-tag-{{ sev }}">
+                  {% if sev == 'Critical' %}CRIT{% elif sev == 'High' %}HIGH{% elif sev == 'Medium' %}MED{% elif sev == 'Low' %}LOW{% else %}INFO{% endif %}
+                  &middot; {{ primary.cwe_id }}
+                </span>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+            {% endfor %}
+            {% else %}
             {% for line in source_lines %}
             {% set sev = line_severities.get(loop.index, '') %}
             {% set findings_on_line = line_findings.get(loop.index, []) if line_findings is defined else [] %}
@@ -135,15 +172,27 @@
               {% endif %}
             </div>
             {% endfor %}
+            {% endif %}
           </div>
         </div>
       </div>
 
       <div class="col-lg-6">
         {% if review.vulnerabilities %}
+        {% if project_files %}
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+          <span class="small text-secondary fw-semibold"><i class="bi bi-funnel me-1 text-info"></i>Filter Findings by File:</span>
+          <select id="vulnFileFilterSelect" class="form-select form-select-sm" style="max-width: 280px;" onchange="filterFindingsByFile(this.value)">
+            {% for f in project_files %}
+            <option value="{{ f.index }}" {% if f.index == default_file_idx %}selected{% endif %}>{{ f.path }} ({{ f.vuln_count }} issue{% if f.vuln_count != 1 %}s{% endif %})</option>
+            {% endfor %}
+            <option value="all">All Files ({{ review.vulnerabilities|length }} findings)</option>
+          </select>
+        </div>
+        {% endif %}
         <div class="d-flex flex-column gap-3">
           {% for v in review.vulnerabilities %}
-          <div id="vuln-card-{{ loop.index }}" class="card card-cyber vuln-card sev-card-{{ v.severity }} p-3">
+          <div id="vuln-card-{{ loop.index }}" class="card card-cyber vuln-card sev-card-{{ v.severity }} p-3 {% if project_files and v.file_index is defined and v.file_index != default_file_idx %}d-none{% endif %}" data-file-index="{{ v.file_index if v.file_index is defined and v.file_index is not none else '' }}">
             <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
               <div class="d-flex flex-wrap align-items-center gap-1">
                 <span class="badge badge-sev-{{ v.severity }}">{{ v.severity }}</span>
@@ -212,6 +261,11 @@
             </div>
           </div>
           {% endfor %}
+          <div id="noFileFindingsAlert" class="card card-cyber p-4 text-center d-none">
+            <i class="bi bi-shield-check text-success fs-2"></i>
+            <h6 class="fw-bold mt-2 mb-1">No Vulnerabilities in Selected File</h6>
+            <p class="text-secondary small mb-0">No security issues or fixes were flagged for this file. Select another file or choose <strong>All Files</strong>.</p>
+          </div>
         </div>
         {% else %}
         <div class="card card-cyber p-5 text-center">
@@ -226,6 +280,23 @@
 
   <!-- Tab 2: Before & After Comparison + Fix Verification -->
   <div class="tab-pane fade" id="paneCompare">
+    {% if project_files %}
+    <div class="card card-cyber p-3 mb-3">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <label for="compareFileSelect" class="small text-secondary fw-semibold mb-0">
+          <i class="bi bi-folder2-open me-1 text-info"></i>Select File to Compare &amp; Verify ({{ project_files|length }}):
+        </label>
+        <select id="compareFileSelect" class="form-select form-select-sm flex-grow-1" style="max-width: 480px;" onchange="selectCompareFile(this.value, true)">
+          {% for f in project_files %}
+          <option value="{{ f.index }}" data-file-path="{{ f.path }}" data-lang="{{ f.language }}" {% if f.index == default_file_idx %}selected{% endif %}>
+            {{ f.path }} ({{ f.language }}) — {{ f.vuln_count }} issue{% if f.vuln_count != 1 %}s{% endif %}
+          </option>
+          {% endfor %}
+          <option value="all" data-file-path="" data-lang="{{ review.language }}">All Files Combined ({{ review.total_vulnerabilities }} issues)</option>
+        </select>
+      </div>
+    </div>
+    {% endif %}
     <div class="row g-3 mb-3">
       <div class="col-lg-6">
         <div class="card card-cyber p-3 h-100">
@@ -236,6 +307,42 @@
             </button>
           </div>
           <div id="compareOrigViewer" class="code-viewer code-viewer-compact" data-lang="{{ review.language }}">
+            {% if project_files %}
+            {% for f in project_files %}
+            <div class="compare-file-pane {% if f.index != default_file_idx %}d-none{% endif %}" data-file-index="{{ f.index }}" data-lang="{{ f.language }}">
+              {% for item in f.lines %}
+              {% set sev = line_severities.get(item.global_line, '') %}
+              {% set findings_on_line = line_findings.get(item.global_line, []) if line_findings is defined else [] %}
+              {% set primary = findings_on_line[0] if findings_on_line else none %}
+              <div id="cmp-line-{{ item.global_line }}" class="code-line {% if sev %}sev-{{ sev }}{% endif %}">
+                <span class="code-line-num">{{ item.local_line }}</span>
+                <span class="code-line-text">{{ item.text }}</span>
+                {% if primary %}
+                <span class="code-line-tag sev-tag-{{ sev }}">
+                  {% if sev == 'Critical' %}CRIT{% elif sev == 'High' %}HIGH{% elif sev == 'Medium' %}MED{% elif sev == 'Low' %}LOW{% else %}INFO{% endif %}
+                </span>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+            {% endfor %}
+            <div class="compare-file-pane d-none" data-file-index="all" data-lang="{{ review.language }}">
+              {% for line in source_lines %}
+              {% set sev = line_severities.get(loop.index, '') %}
+              {% set findings_on_line = line_findings.get(loop.index, []) if line_findings is defined else [] %}
+              {% set primary = findings_on_line[0] if findings_on_line else none %}
+              <div class="code-line {% if sev %}sev-{{ sev }}{% endif %}">
+                <span class="code-line-num">{{ loop.index }}</span>
+                <span class="code-line-text">{{ line }}</span>
+                {% if primary %}
+                <span class="code-line-tag sev-tag-{{ sev }}">
+                  {% if sev == 'Critical' %}CRIT{% elif sev == 'High' %}HIGH{% elif sev == 'Medium' %}MED{% elif sev == 'Low' %}LOW{% else %}INFO{% endif %}
+                </span>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
             {% for line in source_lines %}
             {% set sev = line_severities.get(loop.index, '') %}
             {% set findings_on_line = line_findings.get(loop.index, []) if line_findings is defined else [] %}
@@ -250,6 +357,7 @@
               {% endif %}
             </div>
             {% endfor %}
+            {% endif %}
           </div>
         </div>
       </div>
@@ -267,8 +375,16 @@
             </div>
           </div>
           <div class="code-box-wrap is-fix">
-            <textarea id="fixedCodeEditor" class="form-control font-monospace code-editor-area" rows="14">{{ review.fixed_code }}</textarea>
+            <textarea id="fixedCodeEditor" class="form-control font-monospace code-editor-area" rows="14">{{ project_files[default_file_idx].fixed_text if project_files else review.fixed_code }}</textarea>
           </div>
+          {% if project_files %}
+          {% for f in project_files %}
+          <textarea class="d-none compare-fixed-data" data-file-index="{{ f.index }}">{{ f.fixed_text }}</textarea>
+          <pre class="d-none compare-diff-data" data-file-index="{{ f.index }}">{{ f.diff_text }}</pre>
+          {% endfor %}
+          <textarea class="d-none compare-fixed-data" data-file-index="all">{{ review.fixed_code }}</textarea>
+          <pre class="d-none compare-diff-data" data-file-index="all">{{ diff_text }}</pre>
+          {% endif %}
           <div id="verifyResultBox" class="d-none"></div>
         </div>
       </div>
@@ -288,8 +404,8 @@
           <span class="legend-chip"><span class="legend-dot dot-amber"></span>Hunk Range</span>
         </div>
       </div>
-      <pre id="diffViewerRaw" class="d-none">{{ diff_text }}</pre>
-      <div id="diffViewer" class="diff-viewer js-diff-highlight" data-lang="{{ review.language }}">{{ diff_text }}</div>
+      <pre id="diffViewerRaw" class="d-none">{{ project_files[default_file_idx].diff_text if project_files else diff_text }}</pre>
+      <div id="diffViewer" class="diff-viewer js-diff-highlight" data-lang="{{ project_files[default_file_idx].language if project_files else review.language }}">{{ project_files[default_file_idx].diff_text if project_files else diff_text }}</div>
     </div>
   </div>
 

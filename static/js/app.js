@@ -70,9 +70,123 @@ function toggleBeginnerMode() {
   });
 }
 
+const _editedFixedByFile = {};
+let _currentCompareFileIdx = null;
+
+function _getCurrentCompareFileIdx() {
+  if (_currentCompareFileIdx !== null) return _currentCompareFileIdx;
+  const cmpSel = document.getElementById('compareFileSelect');
+  _currentCompareFileIdx = cmpSel ? String(cmpSel.value) : '0';
+  return _currentCompareFileIdx;
+}
+
+function selectProjectFile(fileIdx, syncFilter = false) {
+  const panes = document.querySelectorAll('.project-file-pane');
+  if (!panes.length) return;
+  const targetStr = String(fileIdx);
+  panes.forEach((pane) => {
+    pane.classList.toggle('d-none', pane.getAttribute('data-file-index') !== targetStr);
+  });
+  const sel = document.getElementById('projectFileSelect');
+  if (sel && sel.value !== targetStr) {
+    sel.value = targetStr;
+  }
+  if (syncFilter) {
+    const filterSel = document.getElementById('vulnFileFilterSelect');
+    if (filterSel && [...filterSel.options].some((o) => o.value === targetStr)) {
+      filterSel.value = targetStr;
+      filterFindingsByFile(targetStr, false);
+    }
+    selectCompareFile(targetStr, false);
+  }
+}
+
+function filterFindingsByFile(fileIdx, syncSource = true) {
+  const targetStr = String(fileIdx);
+  let visibleCount = 0;
+  document.querySelectorAll('.vuln-card[data-file-index]').forEach((card) => {
+    const cardFile = card.getAttribute('data-file-index');
+    const show = targetStr === 'all' || cardFile === targetStr;
+    card.classList.toggle('d-none', !show);
+    if (show) visibleCount += 1;
+  });
+  const emptyAlert = document.getElementById('noFileFindingsAlert');
+  if (emptyAlert) {
+    emptyAlert.classList.toggle('d-none', visibleCount > 0);
+  }
+  if (syncSource && targetStr !== 'all') {
+    selectProjectFile(targetStr, false);
+    selectCompareFile(targetStr, false);
+  }
+}
+
+function selectCompareFile(fileIdx, syncOthers = false) {
+  const comparePanes = document.querySelectorAll('.compare-file-pane');
+  if (!comparePanes.length) return;
+  const targetStr = String(fileIdx);
+  const editor = document.getElementById('fixedCodeEditor');
+  if (editor) {
+    _editedFixedByFile[_getCurrentCompareFileIdx()] = editor.value;
+  }
+
+  comparePanes.forEach((pane) => {
+    pane.classList.toggle('d-none', pane.getAttribute('data-file-index') !== targetStr);
+  });
+
+  const cmpSel = document.getElementById('compareFileSelect');
+  let selectedLang = '';
+  if (cmpSel) {
+    if ([...cmpSel.options].some((o) => o.value === targetStr)) {
+      cmpSel.value = targetStr;
+    }
+    const opt = cmpSel.options[cmpSel.selectedIndex];
+    selectedLang = opt ? (opt.getAttribute('data-lang') || '') : '';
+  }
+
+  if (editor) {
+    if (Object.prototype.hasOwnProperty.call(_editedFixedByFile, targetStr)) {
+      editor.value = _editedFixedByFile[targetStr];
+    } else {
+      const fixedData = document.querySelector(`.compare-fixed-data[data-file-index="${targetStr}"]`);
+      if (fixedData) editor.value = fixedData.value;
+    }
+  }
+
+  const diffData = document.querySelector(`.compare-diff-data[data-file-index="${targetStr}"]`);
+  const diffRaw = document.getElementById('diffViewerRaw');
+  const diffViewer = document.getElementById('diffViewer');
+  if (diffData && diffRaw && diffViewer) {
+    const rawText = diffData.textContent || '';
+    diffRaw.textContent = rawText;
+    diffViewer.dataset.lang = selectedLang || diffViewer.dataset.lang || '';
+    renderDiffViewer(diffViewer, rawText, diffViewer.dataset.lang);
+  }
+
+  const verifyBox = document.getElementById('verifyResultBox');
+  if (verifyBox) {
+    verifyBox.className = 'd-none';
+    verifyBox.innerHTML = '';
+  }
+
+  _currentCompareFileIdx = targetStr;
+
+  if (syncOthers && targetStr !== 'all') {
+    selectProjectFile(targetStr, false);
+    const filterSel = document.getElementById('vulnFileFilterSelect');
+    if (filterSel && [...filterSel.options].some((o) => o.value === targetStr)) {
+      filterSel.value = targetStr;
+      filterFindingsByFile(targetStr, false);
+    }
+  }
+}
+
 function jumpToLine(lineNo, prefix = 'src-line-') {
   const target = document.getElementById(prefix + lineNo);
   if (target) {
+    const pane = target.closest('.project-file-pane');
+    if (pane && pane.classList.contains('d-none')) {
+      selectProjectFile(pane.getAttribute('data-file-index'), false);
+    }
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     target.classList.add('is-focused');
     setTimeout(() => target.classList.remove('is-focused'), 1800);
@@ -82,6 +196,11 @@ function jumpToLine(lineNo, prefix = 'src-line-') {
 function jumpToFindingCard(cardIdx) {
   const card = document.getElementById('vuln-card-' + cardIdx);
   if (card) {
+    if (card.classList.contains('d-none')) {
+      const filterSel = document.getElementById('vulnFileFilterSelect');
+      if (filterSel) filterSel.value = 'all';
+      filterFindingsByFile('all');
+    }
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
     card.classList.add('is-focused');
     setTimeout(() => card.classList.remove('is-focused'), 1800);
@@ -124,7 +243,9 @@ function copyCodeElement(elementId, btn) {
 function copySourceViewer(viewerId, btn) {
   const viewer = document.getElementById(viewerId);
   if (!viewer) return;
-  const lines = [...viewer.querySelectorAll('.code-line-text')].map((node) => node.textContent || '');
+  const activePane = viewer.querySelector('.project-file-pane:not(.d-none)');
+  const scope = activePane || viewer;
+  const lines = [...scope.querySelectorAll('.code-line-text')].map((node) => node.textContent || '');
   copyText(lines.join('\n'), btn);
 }
 
@@ -284,54 +405,59 @@ function initCodeHighlighting() {
     block.appendChild(buildHighlightedFragment(raw, lang));
   });
 
+function renderDiffViewer(diffEl, raw, lang) {
+  diffEl.textContent = '';
+  const lines = (raw || '').split(/\r?\n/);
+
+  if (lines.length === 1 && lines[0].trim() === 'No line changes suggested.') {
+    const empty = document.createElement('div');
+    empty.className = 'diff-line diff-meta px-3';
+    empty.textContent = lines[0];
+    diffEl.appendChild(empty);
+    return;
+  }
+
+  lines.forEach((line) => {
+    const row = document.createElement('div');
+    const signSpan = document.createElement('span');
+    signSpan.className = 'diff-sign';
+    const contentSpan = document.createElement('span');
+    contentSpan.className = 'diff-code';
+
+    if (line.startsWith('---') || line.startsWith('+++')) {
+      row.className = 'diff-line diff-meta';
+      signSpan.textContent = ' ';
+      contentSpan.textContent = line;
+    } else if (line.startsWith('@@')) {
+      row.className = 'diff-line diff-hunk';
+      signSpan.textContent = '@';
+      contentSpan.textContent = line;
+    } else if (line.startsWith('-')) {
+      row.className = 'diff-line diff-del';
+      signSpan.textContent = '-';
+      contentSpan.appendChild(buildHighlightedFragment(line.slice(1), lang));
+    } else if (line.startsWith('+')) {
+      row.className = 'diff-line diff-add';
+      signSpan.textContent = '+';
+      contentSpan.appendChild(buildHighlightedFragment(line.slice(1), lang));
+    } else {
+      row.className = 'diff-line diff-ctx';
+      signSpan.textContent = ' ';
+      const codePart = line.startsWith(' ') ? line.slice(1) : line;
+      contentSpan.appendChild(buildHighlightedFragment(codePart, lang));
+    }
+
+    row.appendChild(signSpan);
+    row.appendChild(contentSpan);
+    diffEl.appendChild(row);
+  });
+}
+window.renderDiffViewer = renderDiffViewer;
+
   document.querySelectorAll('.js-diff-highlight').forEach((diffEl) => {
     const lang = diffEl.dataset.lang || '';
     const raw = diffEl.textContent || '';
-    diffEl.textContent = '';
-    const lines = raw.split(/\r?\n/);
-
-    if (lines.length === 1 && lines[0].trim() === 'No line changes suggested.') {
-      const empty = document.createElement('div');
-      empty.className = 'diff-line diff-meta px-3';
-      empty.textContent = lines[0];
-      diffEl.appendChild(empty);
-      return;
-    }
-
-    lines.forEach((line) => {
-      const row = document.createElement('div');
-      const signSpan = document.createElement('span');
-      signSpan.className = 'diff-sign';
-      const contentSpan = document.createElement('span');
-      contentSpan.className = 'diff-code';
-
-      if (line.startsWith('---') || line.startsWith('+++')) {
-        row.className = 'diff-line diff-meta';
-        signSpan.textContent = ' ';
-        contentSpan.textContent = line;
-      } else if (line.startsWith('@@')) {
-        row.className = 'diff-line diff-hunk';
-        signSpan.textContent = '@';
-        contentSpan.textContent = line;
-      } else if (line.startsWith('-')) {
-        row.className = 'diff-line diff-del';
-        signSpan.textContent = '-';
-        contentSpan.appendChild(buildHighlightedFragment(line.slice(1), lang));
-      } else if (line.startsWith('+')) {
-        row.className = 'diff-line diff-add';
-        signSpan.textContent = '+';
-        contentSpan.appendChild(buildHighlightedFragment(line.slice(1), lang));
-      } else {
-        row.className = 'diff-line diff-ctx';
-        signSpan.textContent = ' ';
-        const codePart = line.startsWith(' ') ? line.slice(1) : line;
-        contentSpan.appendChild(buildHighlightedFragment(codePart, lang));
-      }
-
-      row.appendChild(signSpan);
-      row.appendChild(contentSpan);
-      diffEl.appendChild(row);
-    });
+    renderDiffViewer(diffEl, raw, lang);
   });
 
   document.querySelectorAll('.code-line-vuln[data-card-target]').forEach((lineEl) => {
@@ -356,12 +482,16 @@ async function verifyFix(reviewId, csrfToken) {
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Rescanning...';
 
   try {
+    const cmpSel = document.getElementById('compareFileSelect');
+    const selectedOpt = cmpSel ? cmpSel.options[cmpSel.selectedIndex] : null;
+    const filePath = selectedOpt ? (selectedOpt.getAttribute('data-file-path') || '') : '';
     const resp = await fetch(`/reviews/${reviewId}/verify-fix`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         csrf_token: csrfToken,
         candidate_code: editor.value,
+        file_path: filePath,
       }),
     });
     const data = await resp.json();

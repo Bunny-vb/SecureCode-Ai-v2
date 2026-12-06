@@ -453,3 +453,129 @@ def test_profile_edit_username_email_and_picture(tmp_path, monkeypatch):
     assert rem_resp.status_code == 200
     assert "Profile picture removed." in rem_resp.text
     assert list(avatar_dir.glob("avatar_*.png")) == []
+
+
+def test_full_project_zip_and_multi_file_scan(tmp_path):
+    import io
+    import zipfile
+
+    _setup_isolated_db(tmp_path)
+    client = TestClient(app)
+
+    reg = client.get("/register")
+    client.post(
+        "/register",
+        data={
+            "username": "proj_tester",
+            "email": "proj@example.com",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "csrf_token": _extract_csrf(reg.text),
+        },
+        follow_redirects=True,
+    )
+
+    scan_page = client.get("/scan")
+    assert scan_page.status_code == 200
+    assert "Full Project (ZIP / Files)" in scan_page.text
+    csrf = _extract_csrf(scan_page.text)
+
+    # 1. Build a project ZIP with Python + JS + ignored node_modules file
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("backend/db.py", "def get_user(u):\n    cur.execute('SELECT * FROM users WHERE id=' + u)\n")
+        zf.writestr("frontend/main.js", "function run(x) {\n  return eval(x);\n}\n")
+        zf.writestr("node_modules/pkg/index.js", "eval('should_be_skipped');\n")
+    buf.seek(0)
+
+    zip_resp = client.post(
+        "/scan",
+        data={"project_name": "Full Stack App", "ai_provider": "local", "csrf_token": csrf},
+        files={"project_zip": ("my_project.zip", buf.getvalue(), "application/zip")},
+        follow_redirects=True,
+    )
+    assert zip_resp.status_code == 200
+    assert "Full Stack App" in zip_resp.text
+    assert "backend/db.py" in zip_resp.text
+    assert "frontend/main.js" in zip_resp.text
+    assert "should_be_skipped" not in zip_resp.text
+
+    # 2. Multi-file upload
+    scan_page2 = client.get("/scan")
+    csrf2 = _extract_csrf(scan_page2.text)
+    multi_resp = client.post(
+        "/scan",
+        data={"project_name": "Multi File App", "ai_provider": "local", "csrf_token": csrf2},
+        files=[
+            ("project_files", ("api.py", b"import subprocess\nsubprocess.run(cmd, shell=True)\n", "text/x-python")),
+            ("project_files", ("ui.js", b"document.body.innerHTML = userInput;\n", "application/javascript")),
+        ],
+        follow_redirects=True,
+    )
+    assert multi_resp.status_code == 200
+    assert "Multi File App" in multi_resp.text
+    assert "api.py" in multi_resp.text
+    assert "ui.js" in multi_resp.text
+    assert "Full Project Scan: 2 files scanned" in multi_resp.text
+
+
+def test_github_repo_zipball_scans_all_nested_files(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from unittest.mock import AsyncMock
+
+    from app import github_fetcher, main as main_mod
+
+    _setup_isolated_db(tmp_path)
+    main_mod.auth_action_limiter.reset("reg:testclient")
+
+    # Build a realistic GitHub archive ZIP (with top-level repo-main/ wrapper)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("demo-repo-main/README.txt", "ignored readme")
+        zf.writestr("demo-repo-main/backend/app.py", "def q(u):\n    cur.execute('SELECT * FROM t WHERE id=' + u)\n")
+        zf.writestr("demo-repo-main/frontend/index.js", "function go(x) { return eval(x); }\n")
+        zf.writestr("demo-repo-main/utils/clean.py", "def add(a, b):\n    return a + b\n")
+        zf.writestr("demo-repo-main/node_modules/bad.js", "eval('skip_me');\n")
+
+    monkeypatch.setattr(
+        github_fetcher,
+        "_stream_archive_bytes",
+        AsyncMock(return_value=(200, buf.getvalue(), False)),
+    )
+
+    client = TestClient(app)
+    reg = client.get("/register")
+    client.post(
+        "/register",
+        data={
+            "username": "gh_tester",
+            "email": "gh@example.com",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "csrf_token": _extract_csrf(reg.text),
+        },
+        follow_redirects=True,
+    )
+
+    scan_page = client.get("/scan")
+    csrf = _extract_csrf(scan_page.text)
+    resp = client.post(
+        "/scan",
+        data={
+            "project_name": "GitHub Full Repo",
+            "github_url": "https://github.com/octocat/demo-repo",
+            "ai_provider": "local",
+            "csrf_token": csrf,
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "GitHub Full Repo" in resp.text
+    assert "Full Project Scan: 3 files scanned (1 clean, 2 with findings)" in resp.text
+    assert "backend/app.py" in resp.text
+    assert "frontend/index.js" in resp.text
+    assert "skip_me" not in resp.text
+    assert 'id="projectFileSelect"' in resp.text
+    assert 'id="vulnFileFilterSelect"' in resp.text
+    assert "project-file-pane" in resp.text

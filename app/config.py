@@ -41,6 +41,9 @@ DEV_SHOW_RESET_LINK = os.getenv("DEV_SHOW_RESET_LINK", "0") == "1"
 
 # Upload and scanning limits (Section 11 security requirements)
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(512 * 1024)))  # 512 KB
+MAX_PROJECT_BYTES = int(os.getenv("MAX_PROJECT_BYTES", str(5 * 1024 * 1024)))  # 5 MB
+MAX_PROJECT_FILES = int(os.getenv("MAX_PROJECT_FILES", "150"))
+MAX_GITHUB_ZIP_BYTES = int(os.getenv("MAX_GITHUB_ZIP_BYTES", str(15 * 1024 * 1024)))  # 15 MB
 MAX_AVATAR_BYTES = int(os.getenv("MAX_AVATAR_BYTES", str(2 * 1024 * 1024)))  # 2 MB
 SCAN_TIMEOUT_SECONDS = int(os.getenv("SCAN_TIMEOUT_SECONDS", "15"))
 

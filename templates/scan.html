@@ -56,21 +56,27 @@
       </div>
       {% endif %}
 
-      <!-- Input Tabs: Paste / File Upload / GitHub -->
+      <!-- Input Tabs: Paste / Single File / Full Project / GitHub -->
       <ul class="nav nav-tabs border-secondary mb-3" role="tablist">
         <li class="nav-item">
           <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabPaste" type="button">
-            <i class="bi bi-code-square me-1"></i>Paste Source Code
+            <i class="bi bi-code-square me-1"></i>Paste Code
           </button>
         </li>
         <li class="nav-item">
           <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabUpload" type="button">
-            <i class="bi bi-upload me-1"></i>Upload File (.py, .js, .java, .c, .cpp, requirements.txt)
+            <i class="bi bi-file-earmark-code me-1"></i>Single File
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabProject" type="button">
+            <i class="bi bi-folder2-open me-1"></i>Full Project (ZIP / Files)
+            <span class="badge bg-info-subtle text-info ms-1">New</span>
           </button>
         </li>
         <li class="nav-item">
           <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabGithub" type="button">
-            <i class="bi bi-github me-1"></i>GitHub URL
+            <i class="bi bi-github me-1"></i>GitHub Repo / File
           </button>
         </li>
       </ul>
@@ -78,26 +84,55 @@
       <div class="tab-content mb-4">
         <div class="tab-pane fade show active" id="tabPaste">
           <textarea id="codeTextarea" name="code_text" rows="12" class="form-control font-monospace small"
-                    placeholder="Paste your Python, JavaScript, Java, C, C++, or requirements.txt content here..."></textarea>
+                    placeholder="Paste your Python, JavaScript, Java, C, C++, PHP, Go, or requirements.txt content here..."></textarea>
           <div class="form-text text-secondary">Uploaded/pasted code is never executed — analyzed purely statically. Max 512 KB.</div>
         </div>
 
         <div class="tab-pane fade" id="tabUpload">
           <div class="card-elevated p-4 text-center">
             <i class="bi bi-file-earmark-arrow-up fs-1 text-info"></i>
-            <p class="small text-secondary mt-2 mb-3">
-              Allowed extensions: <code>.py, .js, .jsx, .ts, .java, .c, .cpp, .txt, .json</code> (max 512 KB)
+            <h6 class="fw-semibold mt-2 mb-1">Upload a Single Source File</h6>
+            <p class="small text-secondary mb-3">
+              Supports 15+ languages (<code>.py, .js, .ts, .java, .c, .cpp, .php, .go, .rs, .sql, requirements.txt, package.json</code>) &bull; Max 512 KB
             </p>
-            <input type="file" name="code_file" class="form-control" accept=".py,.js,.jsx,.ts,.java,.c,.cpp,.cc,.h,.hpp,.txt,.json" />
+            <input type="file" id="singleFileInput" name="code_file" class="form-control" accept=".py,.js,.jsx,.mjs,.ts,.tsx,.java,.c,.cpp,.cc,.h,.hpp,.php,.cs,.go,.rb,.rs,.kt,.swift,.sql,.html,.htm,.sh,.bash,.txt,.json" />
+            <div id="singleFileStatus" class="small text-info mt-2 d-none"></div>
+          </div>
+        </div>
+
+        <div class="tab-pane fade" id="tabProject">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <div class="card-elevated p-4 text-center h-100">
+                <i class="bi bi-file-earmark-zip fs-1 text-info"></i>
+                <h6 class="fw-semibold mt-2 mb-1">Option A: Upload Project ZIP</h6>
+                <p class="small text-secondary mb-3">
+                  Upload a <code>.zip</code> of your entire program (up to 150 source files, 5 MB). Automatically skips <code>node_modules</code>, <code>.venv</code>, and <code>.git</code>.
+                </p>
+                <input type="file" id="projectZipInput" name="project_zip" class="form-control" accept=".zip,application/zip" />
+                <div id="projectZipStatus" class="small text-info mt-2 d-none"></div>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="card-elevated p-4 text-center h-100">
+                <i class="bi bi-files fs-1 text-info"></i>
+                <h6 class="fw-semibold mt-2 mb-1">Option B: Select Multiple Files</h6>
+                <p class="small text-secondary mb-3">
+                  Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> to select multiple files from your project folder (up to 150 files, 5 MB total).
+                </p>
+                <input type="file" id="projectFilesInput" name="project_files" class="form-control" multiple accept=".py,.js,.jsx,.mjs,.ts,.tsx,.java,.c,.cpp,.cc,.h,.hpp,.php,.cs,.go,.rb,.rs,.kt,.swift,.sql,.html,.htm,.sh,.bash,.txt,.json" />
+                <div id="projectFilesStatus" class="small text-info mt-2 d-none"></div>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="tab-pane fade" id="tabGithub">
-          <label class="form-label small fw-semibold">Public GitHub File or Repository URL</label>
+          <label class="form-label small fw-semibold">Public GitHub Repository or File URL</label>
           <input type="url" name="github_url" class="form-control"
-                 placeholder="https://github.com/owner/repo/blob/main/app.py" />
+                 placeholder="https://github.com/owner/repo  or  https://github.com/owner/repo/blob/main/app.py" />
           <div class="form-text text-secondary">
-            SSRF-protected: only HTTPS <code>github.com</code> and <code>raw.githubusercontent.com</code> URLs are accepted.
+            Paste a <strong>full repo URL</strong> to automatically download &amp; scan the entire repository (up to 150 files across all folders), or a <strong>file URL</strong> to scan one file. SSRF-protected.
           </div>
         </div>
       </div>
@@ -128,7 +163,7 @@
               <option value="ollama">Ollama (Local LLM Server)</option>
             </select>
           </div>
-          <div class="col-md-4">
+          <div class="col-md-4" id="aiModelGroup">
             <label class="form-label small fw-semibold">Model Name</label>
             <input type="text" id="aiModelInput" name="ai_model" class="form-control form-control-sm" value="gemini-3.5-flash-lite" placeholder="e.g. gemini-3.5-flash-lite" />
           </div>
@@ -146,7 +181,7 @@
             <label class="form-label small fw-semibold">Ollama Server URL</label>
             <input type="url" id="ollamaUrlInput" name="ollama_url" class="form-control form-control-sm" value="http://127.0.0.1:11434" />
           </div>
-          <div class="col-md-7">
+          <div class="col-md-7" id="cloudPrivacyGroup">
             <div class="d-flex flex-wrap gap-3">
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" name="redact_secrets" id="redactToggle" checked />
@@ -188,16 +223,20 @@
   function syncAiProviderFields(preserveUserModel) {
     const prov = document.getElementById('aiProviderSelect').value;
     const modelInput = document.getElementById('aiModelInput');
+    const modelGroup = document.getElementById('aiModelGroup');
     const apiKeyGroup = document.getElementById('apiKeyGroup');
     const ollamaGroup = document.getElementById('ollamaUrlGroup');
+    const privacyGroup = document.getElementById('cloudPrivacyGroup');
     const serverBadge = document.getElementById('serverKeyBadge');
     const keyInp = document.getElementById('aiApiKeyInput');
 
     if (!preserveUserModel) {
       modelInput.value = PROVIDER_MODELS[prov] || '';
     }
+    if (modelGroup) modelGroup.classList.toggle('d-none', prov === 'local');
     apiKeyGroup.classList.toggle('d-none', prov === 'local' || prov === 'ollama');
     ollamaGroup.classList.toggle('d-none', prov !== 'ollama');
+    if (privacyGroup) privacyGroup.classList.toggle('d-none', prov === 'local' || prov === 'ollama');
 
     const hasServerKey = Boolean(CONFIGURED_PROVIDERS[prov]);
     if (serverBadge) {
@@ -247,6 +286,23 @@
         submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Analyzing Code...';
       });
     }
+
+    const bindFileFeedback = (inputId, statusId, labelFn) => {
+      const inp = document.getElementById(inputId);
+      const st = document.getElementById(statusId);
+      if (!inp || !st) return;
+      inp.addEventListener('change', () => {
+        if (inp.files && inp.files.length > 0) {
+          st.textContent = labelFn(inp.files);
+          st.classList.remove('d-none');
+        } else {
+          st.classList.add('d-none');
+        }
+      });
+    };
+    bindFileFeedback('singleFileInput', 'singleFileStatus', (files) => `Selected: ${files[0].name}`);
+    bindFileFeedback('projectZipInput', 'projectZipStatus', (files) => `ZIP Ready: ${files[0].name}`);
+    bindFileFeedback('projectFilesInput', 'projectFilesStatus', (files) => `${files.length} file(s) selected for project scan`);
   });
 
   document.querySelectorAll('.sample-btn').forEach(btn => {

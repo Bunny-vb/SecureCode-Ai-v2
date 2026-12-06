@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import difflib
+import io
 import logging
 import os
+import re
 import secrets
 import sqlite3
+import zipfile
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -41,6 +45,8 @@ from app.config import (
     DEV_SHOW_RESET_LINK,
     LANGUAGE_OPTIONS,
     MAX_AVATAR_BYTES,
+    MAX_PROJECT_BYTES,
+    MAX_PROJECT_FILES,
     MAX_UPLOAD_BYTES,
     PUBLIC_BASE_URL,
     SAMPLES_DIR,
@@ -69,7 +75,7 @@ from app.database import (
     user_exists,
     username_taken_by_other,
 )
-from app.github_fetcher import fetch_github_source
+from app.github_fetcher import fetch_github_project, fetch_github_source, is_scannable_project_path
 from app.report_pdf import generate_pdf_report
 from app.scanner.analyzer import generate_secure_code_preview, run_security_analysis, verify_fix_rescan
 from app.scanner.scoring import compute_security_score, filter_and_deduplicate
@@ -154,6 +160,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 class VerifyFixRequest(BaseModel):
     csrf_token: str = ""
     candidate_code: str = ""
+    file_path: str = ""
 
 
 class ChatRequest(BaseModel):
@@ -837,6 +844,151 @@ async def _read_upload_limited(upload: UploadFile, max_bytes: int) -> tuple[byte
     return b"".join(chunks), False
 
 
+def _extract_project_zip(raw_zip: bytes) -> tuple[bool, str, list[tuple[str, str]]]:
+    """Safely extract scannable source files from an uploaded ZIP archive."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_zip))
+    except zipfile.BadZipFile:
+        return False, "Invalid or corrupted ZIP archive.", []
+
+    collected: list[tuple[str, str]] = []
+    total_uncompressed = 0
+    with zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            rel_path = info.filename.replace("\\", "/").lstrip("./")
+            if not is_scannable_project_path(rel_path):
+                continue
+            if info.file_size > MAX_UPLOAD_BYTES:
+                continue
+            if total_uncompressed + info.file_size > MAX_PROJECT_BYTES:
+                break
+            with zf.open(info, "r") as member:
+                data = member.read(MAX_UPLOAD_BYTES + 1)
+            if len(data) > MAX_UPLOAD_BYTES or b"\x00" in data[:4096]:
+                continue
+            total_uncompressed += len(data)
+            if total_uncompressed > MAX_PROJECT_BYTES:
+                break
+            text = data.decode("utf-8", errors="replace")
+            if text.strip():
+                collected.append((rel_path, text))
+            if len(collected) >= MAX_PROJECT_FILES:
+                break
+
+    if not collected:
+        return (
+            False,
+            "No supported source files (.py, .js, .ts, .java, .c, .cpp, .php, .go, requirements.txt, etc.) were found in that ZIP archive.",
+            [],
+        )
+    return True, "", collected
+
+
+async def _read_project_uploads(files: list[UploadFile]) -> tuple[bool, str, list[tuple[str, str]]]:
+    """Read multiple uploaded project files with size and path checks."""
+    collected: list[tuple[str, str]] = []
+    total_bytes = 0
+    for up in files:
+        if not up or not up.filename:
+            continue
+        rel_path = up.filename.replace("\\", "/").lstrip("./")
+        if not is_scannable_project_path(rel_path):
+            continue
+        content, exceeded = await _read_upload_limited(up, MAX_UPLOAD_BYTES)
+        if exceeded or b"\x00" in content[:4096]:
+            continue
+        if total_bytes + len(content) > MAX_PROJECT_BYTES:
+            break
+        total_bytes += len(content)
+        text = content.decode("utf-8", errors="replace")
+        if text.strip():
+            collected.append((rel_path, text))
+        if len(collected) >= MAX_PROJECT_FILES:
+            break
+
+    if not collected:
+        return (
+            False,
+            "No supported source files were found in the selected project files.",
+            [],
+        )
+    return True, "", collected
+
+
+def _run_project_security_analysis(
+    files: list[tuple[str, str]], language_hint: str
+) -> tuple[str, str, dict[str, Any]]:
+    """Run static security analysis across every file in a project and combine results."""
+    source_sections: list[str] = []
+    fixed_sections: list[str] = []
+    all_vulns: list[dict[str, Any]] = []
+    all_errors: list[str] = []
+    lang_counts: Counter[str] = Counter()
+    file_stats: list[tuple[str, str, int]] = []
+    line_offset = 0
+
+    for rel_path, file_code in files:
+        file_name = Path(rel_path).name
+        file_lang = detect_language(file_name, file_code, language_hint)
+        lang_counts[file_lang] += 1
+
+        res = run_security_analysis(file_code, file_lang, file_name)
+        file_vulns = res.get("vulnerabilities", [])
+        file_stats.append((rel_path, file_lang, len(file_vulns)))
+        header = f"# ===== FILE: {rel_path} ({file_lang}) ====="
+        fixed_header = f"# ===== FILE: {rel_path} (Secured Preview) ====="
+
+        content_start_offset = line_offset + 1  # +1 for the header line
+        for v in file_vulns:
+            item = dict(v)
+            item["line_number"] = int(item.get("line_number", 1)) + content_start_offset
+            item["end_line"] = int(item.get("end_line", item["line_number"])) + content_start_offset
+            title = str(item.get("title", ""))
+            if not title.startswith("["):
+                item["title"] = f"[{rel_path}] {title}"
+            all_vulns.append(item)
+
+        if res.get("scan_errors"):
+            all_errors.extend(f"{rel_path}: {e}" for e in res["scan_errors"])
+
+        section = f"{header}\n{file_code.rstrip()}\n"
+        fixed_section = f"{fixed_header}\n{str(res.get('fixed_code') or file_code).rstrip()}\n"
+        source_sections.append(section)
+        fixed_sections.append(fixed_section)
+        line_offset += len(section.splitlines()) + 1  # +1 for blank separator line
+
+    combined_source = "\n".join(source_sections)
+    combined_fixed = "\n".join(fixed_sections)
+    primary_lang = lang_counts.most_common(1)[0][0] if lang_counts else "Python"
+    if len(lang_counts) > 1 and language_hint == "Auto-Detect":
+        primary_lang = f"{primary_lang} (+{len(lang_counts) - 1} more)"
+
+    vuln_files = [f"{p} ({c})" for p, _, c in file_stats if c > 0]
+    clean_count = sum(1 for _, _, c in file_stats if c == 0)
+    project_overview = (
+        f"Full Project Scan: {len(file_stats)} files scanned "
+        f"({clean_count} clean, {len(vuln_files)} with findings)."
+    )
+    if vuln_files:
+        shown = ", ".join(vuln_files[:12])
+        if len(vuln_files) > 12:
+            shown += f", +{len(vuln_files) - 12} more"
+        project_overview += f" Files with issues: {shown}."
+
+    return (
+        combined_source,
+        primary_lang,
+        {
+            "vulnerabilities": all_vulns,
+            "fixed_code": combined_fixed,
+            "scan_errors": all_errors,
+            "project_overview": project_overview,
+        },
+    )
+
+
 def _assemble_scan_result(
     *,
     filename: str,
@@ -914,6 +1066,8 @@ async def scan_submit(
     external_consent: str = Form(""),
     redact_secrets: str = Form("on"),
     code_file: UploadFile | None = File(None),
+    project_zip: UploadFile | None = File(None),
+    project_files: list[UploadFile] = File(default=[]),
     csrf_token: str = Form(""),
 ):
     user = _current_user(request)
@@ -925,9 +1079,33 @@ async def scan_submit(
     raw_code = ""
     final_filename = sanitize_filename(filename_hint or "snippet.py")
     source_type = "paste"
+    project_entries: list[tuple[str, str]] = []
 
-    # Priority 1: Uploaded file (chunked read with early abort)
-    if code_file and code_file.filename:
+    has_project_files = any(f and f.filename for f in project_files)
+
+    # Priority 1: Full Project ZIP archive
+    if project_zip and project_zip.filename:
+        source_type = "project"
+        zip_bytes, exceeded = await _read_upload_limited(project_zip, MAX_PROJECT_BYTES)
+        if exceeded:
+            mb = max(1, MAX_PROJECT_BYTES // (1024 * 1024))
+            error_msg = f"ZIP archive exceeds the maximum allowed size of {mb} MB."
+        else:
+            ok, err, project_entries = _extract_project_zip(zip_bytes)
+            if not ok:
+                error_msg = err
+            else:
+                final_filename = f"{sanitize_filename(project_zip.filename)} ({len(project_entries)} files)"
+    # Priority 2: Multiple project files / folder upload
+    elif has_project_files:
+        source_type = "project"
+        ok, err, project_entries = await _read_project_uploads(project_files)
+        if not ok:
+            error_msg = err
+        else:
+            final_filename = f"Project ({len(project_entries)} files)"
+    # Priority 3: Single uploaded file (chunked read with early abort)
+    elif code_file and code_file.filename:
         source_type = "upload"
         content, exceeded = await _read_upload_limited(code_file, MAX_UPLOAD_BYTES)
         if exceeded:
@@ -940,16 +1118,22 @@ async def scan_submit(
             else:
                 final_filename = clean_name
                 raw_code = decoded
-    # Priority 2: GitHub URL
+    # Priority 4: GitHub URL (single file or full repo)
     elif github_url.strip():
-        source_type = "github"
-        ok, err, gh_name, gh_code = await fetch_github_source(github_url.strip())
+        ok, err, gh_entries = await fetch_github_project(
+            github_url.strip(), max_files=MAX_PROJECT_FILES, max_total_bytes=MAX_PROJECT_BYTES
+        )
         if not ok:
             error_msg = err
+        elif len(gh_entries) == 1:
+            source_type = "github"
+            final_filename = sanitize_filename(Path(gh_entries[0][0]).name)
+            raw_code = gh_entries[0][1]
         else:
-            final_filename = gh_name
-            raw_code = gh_code
-    # Priority 3: Pasted code
+            source_type = "github_repo"
+            project_entries = gh_entries
+            final_filename = f"GitHub Repo ({len(project_entries)} files)"
+    # Priority 5: Pasted code
     elif code_text.strip():
         source_type = "paste"
         user_hint = filename_hint.strip()
@@ -987,7 +1171,7 @@ async def scan_submit(
             final_filename = clean_name
             raw_code = decoded
     else:
-        error_msg = "Please upload a source code file, paste code, or provide a public GitHub URL."
+        error_msg = "Please paste code, upload a file, upload a project ZIP/folder, or provide a public GitHub URL."
 
     if error_msg:
         return templates.TemplateResponse(
@@ -1005,7 +1189,14 @@ async def scan_submit(
             status_code=400,
         )
 
-    detected_lang = detect_language(final_filename, raw_code, language)
+    is_multi_file_project = bool(project_entries)
+    if is_multi_file_project:
+        raw_code, detected_lang, project_scan = await run_in_threadpool(
+            _run_project_security_analysis, project_entries, language
+        )
+    else:
+        detected_lang = detect_language(final_filename, raw_code, language)
+        project_scan = None
     chosen_mode = (scan_mode or "hybrid").lower()
     chosen_provider = (ai_provider or "local").lower()
     consent = external_consent.lower() in {"on", "true", "1", "yes"}
@@ -1064,7 +1255,7 @@ async def scan_submit(
                 )
                 provider_label = ai_res["provider_label"]
         else:
-            scan_result = await run_in_threadpool(
+            scan_result = project_scan if project_scan is not None else await run_in_threadpool(
                 run_security_analysis, raw_code, detected_lang, final_filename
             )
             if chosen_mode != "sast_only" and chosen_provider != "local":
@@ -1145,7 +1336,11 @@ async def scan_submit(
         security_level=scan_result["security_level"],
         counts=scan_result["counts"],
         ai_provider=provider_label,
-        summary=summary_text,
+        summary=(
+            f"{project_scan['project_overview']}\n\n{summary_text}"
+            if project_scan and project_scan.get("project_overview")
+            else summary_text
+        ),
         vulnerabilities=scan_result["vulnerabilities"],
     )
 
@@ -1153,6 +1348,73 @@ async def scan_submit(
 
 
 # ---------------- Review Detail, Diff, Fix Verification, Chat & PDF ---------------- #
+
+
+_PROJECT_FILE_HDR_RE = re.compile(r"^# ===== FILE: (.+?) \(([^)]+)\) =====$")
+
+
+def _parse_project_files(
+    source_lines: list[str], vulnerabilities: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Split combined multi-file source code into individual per-file sections."""
+    if not any(_PROJECT_FILE_HDR_RE.match(ln) for ln in source_lines):
+        return []
+
+    files: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
+    total = len(source_lines)
+
+    for idx, line in enumerate(source_lines, start=1):
+        m = _PROJECT_FILE_HDR_RE.match(line)
+        if m:
+            if cur is not None:
+                # Trim trailing blank separator line before next file header
+                if cur["lines"] and cur["lines"][-1]["text"] == "":
+                    cur["lines"].pop()
+                cur["end_line"] = idx - 1
+                files.append(cur)
+            cur = {
+                "index": len(files),
+                "path": m.group(1),
+                "language": m.group(2),
+                "start_line": idx + 1,
+                "end_line": idx,
+                "lines": [],
+                "vuln_count": 0,
+                "flagged_lines": 0,
+            }
+            continue
+        if cur is not None:
+            cur["lines"].append(
+                {
+                    "global_line": idx,
+                    "local_line": len(cur["lines"]) + 1,
+                    "text": line,
+                }
+            )
+    if cur is not None:
+        if cur["lines"] and cur["lines"][-1]["text"] == "":
+            cur["lines"].pop()
+        cur["end_line"] = total
+        files.append(cur)
+
+    # Map each vulnerability to its file index and count per-file findings
+    for v in vulnerabilities:
+        ln = int(v.get("line_number", 1))
+        title = str(v.get("title", ""))
+        matched_idx: int | None = None
+        for f in files:
+            if title.startswith(f"[{f['path']}]"):
+                matched_idx = f["index"]
+                break
+            if f["start_line"] <= ln <= f["end_line"]:
+                matched_idx = f["index"]
+                break
+        v["file_index"] = matched_idx
+        if matched_idx is not None:
+            files[matched_idx]["vuln_count"] += 1
+
+    return files
 
 
 @app.get("/reviews/{review_id}", response_class=HTMLResponse)
@@ -1227,6 +1489,43 @@ async def review_detail(request: Request, review_id: int):
                 )
             )
 
+    project_files = _parse_project_files(source_lines, review["vulnerabilities"])
+    default_file_idx = 0
+    if project_files:
+        fixed_files = _parse_project_files(review["fixed_code"].splitlines(), [])
+        fixed_by_path = {
+            ff["path"]: "\n".join(item["text"] for item in ff["lines"])
+            for ff in fixed_files
+        }
+        for f in project_files:
+            f["flagged_lines"] = sum(1 for item in f["lines"] if item["global_line"] in line_severities)
+            orig_lines = [item["text"] for item in f["lines"]]
+            orig_text = "\n".join(orig_lines)
+            f_fixed = fixed_by_path.get(f["path"], "")
+            if not f_fixed or (f["vuln_count"] > 0 and f_fixed.strip() == orig_text.strip()):
+                local_vulns = []
+                for v in review["vulnerabilities"]:
+                    if v.get("file_index") == f["index"]:
+                        lv = dict(v)
+                        lv["line_number"] = max(1, int(v.get("line_number", 1)) - f["start_line"] + 1)
+                        local_vulns.append(lv)
+                if local_vulns:
+                    f_fixed = generate_secure_code_preview(orig_text, f["language"], local_vulns)
+                else:
+                    f_fixed = orig_text
+            f["fixed_text"] = f_fixed
+            f_diff = list(
+                difflib.unified_diff(
+                    orig_lines,
+                    f_fixed.splitlines(),
+                    fromfile=f"vulnerable/{f['path']}",
+                    tofile=f"secure/{f['path']}",
+                    lineterm="",
+                )
+            )
+            f["diff_text"] = "\n".join(f_diff) if f_diff else "No line changes suggested."
+        default_file_idx = next((f["index"] for f in project_files if f["vuln_count"] > 0), 0)
+
     return templates.TemplateResponse(
         request,
         "review_detail.html",
@@ -1234,6 +1533,8 @@ async def review_detail(request: Request, review_id: int):
             "user": user,
             "review": review,
             "source_lines": source_lines,
+            "project_files": project_files,
+            "default_file_idx": default_file_idx,
             "line_severities": line_severities,
             "line_findings": line_findings,
             "diff_text": "\n".join(diff_lines) if diff_lines else "No line changes suggested.",
@@ -1266,14 +1567,37 @@ async def verify_fix_endpoint(request: Request, review_id: int):
     if len(candidate_code.encode("utf-8")) > MAX_UPLOAD_BYTES:
         return JSONResponse({"error": "Candidate code exceeds maximum allowed size."}, status_code=400)
 
+    orig_count = review["total_vulnerabilities"]
+    orig_score = review["security_score"]
+    scan_lang = review["language"]
+    scan_filename = review["filename"]
+    orig_findings = review["vulnerabilities"]
+
+    if body.file_path.strip():
+        project_files = _parse_project_files(
+            review["source_code"].splitlines(), review["vulnerabilities"]
+        )
+        matched = next((f for f in project_files if f["path"] == body.file_path.strip()), None)
+        if matched is not None:
+            file_vulns = [
+                v for v in review["vulnerabilities"] if v.get("file_index") == matched["index"]
+            ]
+            orig_count = len(file_vulns)
+            orig_score = compute_security_score(
+                file_vulns, max(1, len(matched["lines"]))
+            )["security_score"]
+            scan_lang = matched["language"]
+            scan_filename = matched["path"]
+            orig_findings = file_vulns
+
     result = await run_in_threadpool(
         verify_fix_rescan,
-        original_findings_count=review["total_vulnerabilities"],
-        original_score=review["security_score"],
+        original_findings_count=orig_count,
+        original_score=orig_score,
         candidate_code=candidate_code,
-        language=review["language"],
-        filename=review["filename"],
-        original_findings=review["vulnerabilities"],
+        language=scan_lang,
+        filename=scan_filename,
+        original_findings=orig_findings,
     )
     return JSONResponse(result)
 
